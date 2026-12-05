@@ -25,7 +25,7 @@ func main() {
 		Handler:           router,
 		ReadHeaderTimeout: 5 * time.Second,
 	}
-
+	log.Printf("Starting Bloblin server on http://localhost:%s", port)
 	if err := server.ListenAndServe(); err != nil {
 		log.Fatal(err)
 	}

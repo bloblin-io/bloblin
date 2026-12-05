@@ -1,8 +1,10 @@
 package bucket
 
-import "gorm.io/gorm"
+import "time"
 
 type Bucket struct {
-	gorm.Model
-	name string ``
+	ID        uint      `json:"id" gorm:"primaryKey"`
+	Name      string    `json:"name" gorm:"not null;uniqueIndex"`
+	CreatedAt time.Time `json:"createdAt"`
+	IsPublic    bool      `json:"public" gorm:"default:false"`
 }
