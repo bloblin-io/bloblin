@@ -1,6 +1,10 @@
 package bucket
 
-type BucketService interface {
+
+type BucketService struct {
+	
+}
+type BucketServiceInterface interface {
 	create()
 } 
 
