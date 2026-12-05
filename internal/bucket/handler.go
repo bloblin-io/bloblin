@@ -3,50 +3,53 @@ package bucket
 import (
 	"encoding/json"
 	"errors"
-	"log"
+	"io"
 	"net/http"
 
-	"gorm.io/gorm"
+	"object-storage/internal/validation"
 )
 
 type Handler struct {
-	repository BucketRepository
+	service *BucketService
 }
 
 func (h *Handler) createBucketHandler(w http.ResponseWriter, r *http.Request) {
-	var body CreateBucketDTO
+	w.Header().Set("Content-Type", "application/json")
 
-	err := json.NewDecoder(r.Body).Decode(&body)
-	if err != nil {
-		log.Fatal("Invalid Json")
-	}
-	if len(body.Name) == 0 {
-		log.Fatal("Bucket name is required.")
-	}
-	_, err = h.repository.FindByName(body.Name)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
-		bucket := &Bucket{
-			Name:     body.Name,
-			IsPublic: body.IsPublic,
-		}
-		if err := h.repository.Create(bucket); err != nil {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(500)
-			response := make(map[string]string)
-			response["status"] = "Failed"
-			response["message"] = "Internal Server Error"
-			json.NewEncoder(w).Encode(response)
-			return
-		}
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(201)
-		json.NewEncoder(w).Encode(bucket)
+	var body *CreateBucketDTO
+	decoder := json.NewDecoder(r.Body)
+	if err := decoder.Decode(&body); err != nil || body == nil {
+		writeBucketError(w, http.StatusBadRequest, "Invalid bucket JSON")
 		return
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(409)
-	response := make(map[string]string)
-	response["status"] = "Failed"
-	response["Message"] = "Bucket with the same name already exists"
-	json.NewEncoder(w).Encode(response)
+	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+		writeBucketError(w, http.StatusBadRequest, "Request body must contain a single JSON object")
+		return
+	}
+
+	bucket, err := h.service.create(*body)
+	var validationError *validation.Error
+	switch {
+	case errors.As(err, &validationError):
+		writeBucketError(w, http.StatusBadRequest, "bucket "+validationError.Error())
+	case errors.Is(err, errBucketNameUnavailable):
+		w.WriteHeader(http.StatusConflict)
+		json.NewEncoder(w).Encode(map[string]string{
+			"status":  "Failed",
+			"Message": "Bucket with the same name already exists",
+		})
+	case err != nil:
+		writeBucketError(w, http.StatusInternalServerError, "Internal Server Error")
+	default:
+		w.WriteHeader(http.StatusCreated)
+		json.NewEncoder(w).Encode(bucket)
+	}
+}
+
+func writeBucketError(w http.ResponseWriter, status int, message string) {
+	w.WriteHeader(status)
+	json.NewEncoder(w).Encode(map[string]string{
+		"status":  "Failed",
+		"message": message,
+	})
 }

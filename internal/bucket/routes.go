@@ -7,12 +7,11 @@ import (
 )
 
 func Routes(db *gorm.DB) http.Handler {
+	repository := &BucketRepository{db: db}
+	service := &BucketService{repository: repository}
+	handler := &Handler{service: service}
+
 	mux := http.NewServeMux()
-	handler := &Handler{
-		repository: BucketRepository{
-			db: db,
-		},
-	}
 	mux.HandleFunc("POST /", handler.createBucketHandler)
 	return mux
 }
