@@ -1,14 +1,17 @@
 package bucket
 
 import (
-	"encoding/json"
 	"errors"
-	"io"
 	"net/http"
-	"strconv"
 
+	"object-storage/internal/request"
 	"object-storage/internal/response"
 	"object-storage/internal/validation"
+)
+
+const (
+	invalidBucketJSON = "Invalid bucket JSON"
+	invalidBucketID   = "Bucket id should be a valid positive number."
 )
 
 type Handler struct {
@@ -16,45 +19,75 @@ type Handler struct {
 }
 
 func (h *Handler) createBucketHandler(w http.ResponseWriter, r *http.Request) {
-	var body *CreateBucketDTO
-	decoder := json.NewDecoder(r.Body)
-	if err := decoder.Decode(&body); err != nil || body == nil {
-		response.Error(w, http.StatusBadRequest, response.CodeInvalidJSON, "Invalid bucket JSON")
-		return
-	}
-	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		response.Error(w, http.StatusBadRequest, response.CodeInvalidJSON, "Request body must contain a single JSON object")
+	body := request.ReadJSON[CreateBucketDTO](w, r, invalidBucketJSON)
+	if body == nil {
 		return
 	}
 
 	bucket, err := h.service.create(r.Context(), *body)
-	var validationError *validation.Error
-	switch {
-	case errors.As(err, &validationError):
-		response.Error(w, http.StatusBadRequest, response.CodeValidationError, "bucket "+validationError.Error())
-	case errors.Is(err, errBucketNameUnavailable):
-		response.Error(w, http.StatusConflict, response.CodeConflict, "Bucket with the same name already exists")
-	case err != nil:
-		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))
-	default:
-		response.Success(w, http.StatusCreated, bucket)
+	if err != nil {
+		writeBucketError(w, err)
+		return
 	}
+	response.Success(w, http.StatusCreated, bucket)
 }
 
 func (h *Handler) findOneBucketHandler(w http.ResponseWriter, r *http.Request) {
-	id, err := strconv.ParseUint(r.PathValue("id"), 10, 63)
-	if err != nil || id == 0 {
-		response.Error(w, http.StatusBadRequest, response.CodeValidationError, "Bucket id should be a valid positive number.")
+	id, ok := request.ReadID(w, r, "id", invalidBucketID)
+	if !ok {
 		return
 	}
 
 	bucket, err := h.service.findOne(r.Context(), id)
+	if err != nil {
+		writeBucketError(w, err)
+		return
+	}
+	response.Success(w, http.StatusOK, bucket)
+}
+
+func (h *Handler) updateBucketHandler(w http.ResponseWriter, r *http.Request) {
+	id, ok := request.ReadID(w, r, "id", invalidBucketID)
+	if !ok {
+		return
+	}
+	body := request.ReadJSON[UpdateBucketDTO](w, r, invalidBucketJSON)
+	if body == nil {
+		return
+	}
+
+	bucket, err := h.service.update(r.Context(), id, *body)
+	if err != nil {
+		writeBucketError(w, err)
+		return
+	}
+	response.Success(w, http.StatusOK, bucket)
+}
+
+func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
+	id, ok := request.ReadID(w, r, "id", invalidBucketID)
+	if !ok {
+		return
+	}
+	if err := h.service.delete(r.Context(), id); err != nil {
+		writeBucketError(w, err)
+		return
+	}
+	response.Success(w, http.StatusOK, struct {
+		ID uint64 `json:"id"`
+	}{ID: id})
+}
+
+func writeBucketError(w http.ResponseWriter, err error) {
+	var validationError *validation.Error
 	switch {
+	case errors.As(err, &validationError):
+		response.Error(w, http.StatusBadRequest, response.CodeValidationError, "bucket "+validationError.Error())
 	case errors.Is(err, errBucketNotFound):
 		response.Error(w, http.StatusNotFound, response.CodeNotFound, "Bucket Not Found.")
-	case err != nil:
-		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))
+	case errors.Is(err, errBucketNameUnavailable):
+		response.Error(w, http.StatusConflict, response.CodeConflict, "Bucket with the same name already exists")
 	default:
-		response.Success(w, http.StatusOK, bucket)
+		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))
 	}
 }

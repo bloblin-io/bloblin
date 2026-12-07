@@ -39,3 +39,14 @@ func (s *BucketService) create(ctx context.Context, input CreateBucketDTO) (*Buc
 func (s *BucketService) findOne(ctx context.Context, id uint64) (*Bucket, error) {
 	return s.repository.FindPublicByID(ctx, id)
 }
+
+func (s *BucketService) update(ctx context.Context, id uint64, input UpdateBucketDTO) (*Bucket, error) {
+	if err := validation.Struct(input); err != nil {
+		return nil, err
+	}
+	return s.repository.UpdatePublicByID(ctx, id, input)
+}
+
+func (s *BucketService) delete(ctx context.Context, id uint64) error {
+	return s.repository.DeletePublicByID(ctx, id)
+}
