@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 
+	"object-storage/internal/response"
 	"object-storage/internal/validation"
 )
 
@@ -14,16 +15,14 @@ type Handler struct {
 }
 
 func (h *Handler) createBucketHandler(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Content-Type", "application/json")
-
 	var body *CreateBucketDTO
 	decoder := json.NewDecoder(r.Body)
 	if err := decoder.Decode(&body); err != nil || body == nil {
-		writeBucketError(w, http.StatusBadRequest, "Invalid bucket JSON")
+		response.Error(w, http.StatusBadRequest, response.CodeInvalidJSON, "Invalid bucket JSON")
 		return
 	}
 	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		writeBucketError(w, http.StatusBadRequest, "Request body must contain a single JSON object")
+		response.Error(w, http.StatusBadRequest, response.CodeInvalidJSON, "Request body must contain a single JSON object")
 		return
 	}
 
@@ -31,25 +30,12 @@ func (h *Handler) createBucketHandler(w http.ResponseWriter, r *http.Request) {
 	var validationError *validation.Error
 	switch {
 	case errors.As(err, &validationError):
-		writeBucketError(w, http.StatusBadRequest, "bucket "+validationError.Error())
+		response.Error(w, http.StatusBadRequest, response.CodeValidationError, "bucket "+validationError.Error())
 	case errors.Is(err, errBucketNameUnavailable):
-		w.WriteHeader(http.StatusConflict)
-		json.NewEncoder(w).Encode(map[string]string{
-			"status":  "Failed",
-			"Message": "Bucket with the same name already exists",
-		})
+		response.Error(w, http.StatusConflict, response.CodeConflict, "Bucket with the same name already exists")
 	case err != nil:
-		writeBucketError(w, http.StatusInternalServerError, "Internal Server Error")
+		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))
 	default:
-		w.WriteHeader(http.StatusCreated)
-		json.NewEncoder(w).Encode(bucket)
+		response.Success(w, http.StatusCreated, bucket)
 	}
-}
-
-func writeBucketError(w http.ResponseWriter, status int, message string) {
-	w.WriteHeader(status)
-	json.NewEncoder(w).Encode(map[string]string{
-		"status":  "Failed",
-		"message": message,
-	})
 }
