@@ -1,7 +1,9 @@
 package server_test
 
 import (
+	"context"
 	"encoding/json"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"object-storage/internal/bucket"
@@ -15,19 +17,7 @@ import (
 )
 
 func TestBucketResponses(t *testing.T) {
-	database, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "storage.db")), &gorm.Config{})
-	if err != nil {
-		t.Fatal(err)
-	}
-	connection, err := database.DB()
-	if err != nil {
-		t.Fatal(err)
-	}
-	t.Cleanup(func() { connection.Close() })
-	if err := database.AutoMigrate(&bucket.Bucket{}); err != nil {
-		t.Fatal(err)
-	}
-
+	database := openBucketTestDatabase(t)
 	router := server.NewRouter(database)
 	for _, test := range []struct {
 		name string
@@ -100,7 +90,8 @@ func TestBucketResponses(t *testing.T) {
 	}{
 		{"duplicate name", http.MethodPost, "/v1/buckets", `{"name":"Photo Archive"}`, http.StatusConflict, "CONFLICT", ""},
 		{"unknown route", http.MethodGet, "/v1/missing", "", http.StatusNotFound, "NOT_FOUND", ""},
-		{"unknown bucket subpath", http.MethodPost, "/v1/buckets/missing", `{"name":"other"}`, http.StatusNotFound, "NOT_FOUND", ""},
+		{"unknown bucket subpath", http.MethodPost, "/v1/buckets/42/extra", `{"name":"other"}`, http.StatusNotFound, "NOT_FOUND", ""},
+		{"POST to bucket ID", http.MethodPost, "/v1/buckets/42", "", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET, HEAD"},
 		{"unsupported method", http.MethodGet, "/v1/buckets/", "", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", http.MethodPost},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -129,6 +120,115 @@ func TestBucketResponses(t *testing.T) {
 	}
 }
 
+func TestCreateBucketLookupErrors(t *testing.T) {
+	database := openBucketTestDatabase(t)
+	router := server.NewRouter(database)
+	const body = `{"name":"photos"}`
+
+	t.Run("canceled lookup", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/buckets", strings.NewReader(body))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		assertErrorResponse(t, response, http.StatusInternalServerError, "INTERNAL_ERROR")
+	})
+
+	t.Run("database failure", func(t *testing.T) {
+		if err := database.Migrator().DropTable(&bucket.Bucket{}); err != nil {
+			t.Fatal(err)
+		}
+		request := httptest.NewRequest(http.MethodPost, "/v1/buckets", strings.NewReader(body))
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, request)
+		assertErrorResponse(t, response, http.StatusInternalServerError, "INTERNAL_ERROR")
+	})
+}
+
+func TestFindBucketResponses(t *testing.T) {
+	database := openBucketTestDatabase(t)
+	saved := bucket.Bucket{ID: 42, Name: "photos", IsPublic: true}
+	if err := database.Create(&saved).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&bucket.Bucket{ID: 43, Name: "private photos"}).Error; err != nil {
+		t.Fatal(err)
+	}
+	router := server.NewRouter(database)
+
+	t.Run("found bucket", func(t *testing.T) {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/buckets/42", nil))
+		if response.Code != http.StatusOK {
+			t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
+		}
+		var body struct {
+			Data bucket.Bucket `json:"data"`
+		}
+		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+		if body.Data.ID != saved.ID || body.Data.Name != saved.Name || body.Data.IsPublic != saved.IsPublic {
+			t.Errorf("data = %+v, want bucket %+v", body.Data, saved)
+		}
+	})
+
+	for _, test := range []struct {
+		id     string
+		status int
+		code   string
+	}{
+		{"invalid", http.StatusBadRequest, "VALIDATION_ERROR"},
+		{"0", http.StatusBadRequest, "VALIDATION_ERROR"},
+		{"-1", http.StatusBadRequest, "VALIDATION_ERROR"},
+		{"9223372036854775808", http.StatusBadRequest, "VALIDATION_ERROR"},
+		{"9223372036854775807", http.StatusNotFound, "NOT_FOUND"},
+		{"43", http.StatusNotFound, "NOT_FOUND"},
+		{"44", http.StatusNotFound, "NOT_FOUND"},
+	} {
+		t.Run(test.id, func(t *testing.T) {
+			response := httptest.NewRecorder()
+			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/buckets/"+test.id, nil))
+			assertErrorResponse(t, response, test.status, test.code)
+		})
+	}
+
+	t.Run("canceled lookup", func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		response := httptest.NewRecorder()
+		request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/buckets/42", nil)
+		router.ServeHTTP(response, request)
+		assertErrorResponse(t, response, http.StatusInternalServerError, "INTERNAL_ERROR")
+	})
+
+	t.Run("database failure", func(t *testing.T) {
+		if err := database.Migrator().DropTable(&bucket.Bucket{}); err != nil {
+			t.Fatal(err)
+		}
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/buckets/42", nil))
+		assertErrorResponse(t, response, http.StatusInternalServerError, "INTERNAL_ERROR")
+	})
+}
+
+func openBucketTestDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
+	database, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "storage.db")), &gorm.Config{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	connection, err := database.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { connection.Close() })
+	if err := database.AutoMigrate(&bucket.Bucket{}); err != nil {
+		t.Fatal(err)
+	}
+	return database
+}
+
 func assertErrorResponse(t *testing.T, response *httptest.ResponseRecorder, status int, code string) {
 	t.Helper()
 	if response.Code != status {
@@ -147,6 +247,9 @@ func assertErrorResponse(t *testing.T, response *httptest.ResponseRecorder, stat
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&body); err != nil {
 		t.Fatal(err)
+	}
+	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
+		t.Fatalf("expected EOF after the JSON response, got %v", err)
 	}
 	if body.Error.Code != code || body.Error.Message == "" {
 		t.Errorf("expected code %q and a message, got %+v", code, body.Error)

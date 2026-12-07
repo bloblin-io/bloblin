@@ -13,4 +13,5 @@ func RegisterRoutes(mux *http.ServeMux, db *gorm.DB) {
 
 	mux.HandleFunc("POST /v1/buckets", handler.createBucketHandler)
 	mux.HandleFunc("POST /v1/buckets/{$}", handler.createBucketHandler)
+	mux.HandleFunc("GET /v1/buckets/{id}", handler.findOneBucketHandler)
 }
