@@ -10,6 +10,8 @@ import (
 	english "github.com/go-playground/validator/v10/translations/en"
 )
 
+const notBlank = "notblank"
+
 var validate, translations = newValidator()
 
 // Error describes the fields that failed validation.
@@ -22,6 +24,11 @@ func (e *Error) Error() string {
 	messages := make([]string, 0, len(e.fields))
 	for _, field := range e.fields {
 		name := strings.TrimPrefix(field.Namespace(), e.root+".")
+		if field.ActualTag() == notBlank {
+			messages = append(messages, name+" is required")
+			continue
+		}
+
 		message := field.Translate(translations)
 		if message == field.Error() {
 			message = name + " is invalid"
@@ -48,8 +55,6 @@ func Struct(input any) error {
 }
 
 func newValidator() (*validator.Validate, ut.Translator) {
-	const notBlank = "notblank"
-
 	instance := validator.New(validator.WithRequiredStructEnabled())
 	instance.RegisterTagNameFunc(func(field reflect.StructField) string {
 		name, _, _ := strings.Cut(field.Tag.Get("json"), ",")
@@ -67,20 +72,6 @@ func newValidator() (*validator.Validate, ut.Translator) {
 
 	translator := ut.New(en.New()).GetFallback()
 	if err := english.RegisterDefaultTranslations(instance, translator); err != nil {
-		panic(err)
-	}
-	if err := instance.RegisterTranslation(notBlank, translator,
-		func(t ut.Translator) error {
-			return t.Add(notBlank, "{0} is required", false)
-		},
-		func(t ut.Translator, field validator.FieldError) string {
-			message, err := t.T(notBlank, field.Field())
-			if err != nil {
-				return field.Error()
-			}
-			return message
-		},
-	); err != nil {
 		panic(err)
 	}
 
