@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"strconv"
 
 	"object-storage/internal/response"
 	"object-storage/internal/validation"
@@ -26,7 +27,7 @@ func (h *Handler) createBucketHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bucket, err := h.service.create(*body)
+	bucket, err := h.service.create(r.Context(), *body)
 	var validationError *validation.Error
 	switch {
 	case errors.As(err, &validationError):
@@ -37,5 +38,23 @@ func (h *Handler) createBucketHandler(w http.ResponseWriter, r *http.Request) {
 		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))
 	default:
 		response.Success(w, http.StatusCreated, bucket)
+	}
+}
+
+func (h *Handler) findOneBucketHandler(w http.ResponseWriter, r *http.Request) {
+	id, err := strconv.ParseUint(r.PathValue("id"), 10, 63)
+	if err != nil || id == 0 {
+		response.Error(w, http.StatusBadRequest, response.CodeValidationError, "Bucket id should be a valid positive number.")
+		return
+	}
+
+	bucket, err := h.service.findOne(r.Context(), id)
+	switch {
+	case errors.Is(err, errBucketNotFound):
+		response.Error(w, http.StatusNotFound, response.CodeNotFound, "Bucket Not Found.")
+	case err != nil:
+		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))
+	default:
+		response.Success(w, http.StatusOK, bucket)
 	}
 }
