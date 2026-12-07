@@ -1,4 +1,4 @@
-package server_test
+package bucket_test
 
 import (
 	"context"
@@ -91,7 +91,7 @@ func TestBucketResponses(t *testing.T) {
 		{"duplicate name", http.MethodPost, "/v1/buckets", `{"name":"Photo Archive"}`, http.StatusConflict, "CONFLICT", ""},
 		{"unknown route", http.MethodGet, "/v1/missing", "", http.StatusNotFound, "NOT_FOUND", ""},
 		{"unknown bucket subpath", http.MethodPost, "/v1/buckets/42/extra", `{"name":"other"}`, http.StatusNotFound, "NOT_FOUND", ""},
-		{"POST to bucket ID", http.MethodPost, "/v1/buckets/42", "", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "GET, HEAD"},
+		{"POST to bucket ID", http.MethodPost, "/v1/buckets/42", "", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", "DELETE, GET, HEAD, PATCH"},
 		{"unsupported method", http.MethodGet, "/v1/buckets/", "", http.StatusMethodNotAllowed, "METHOD_NOT_ALLOWED", http.MethodPost},
 	} {
 		t.Run(test.name, func(t *testing.T) {
