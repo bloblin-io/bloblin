@@ -2,7 +2,6 @@ package auth
 
 import (
 	"context"
-	"errors"
 	"net/http"
 	"strconv"
 	"strings"
@@ -24,7 +23,7 @@ type JWT struct {
 
 func NewJWT(secret string) (*JWT, error) {
 	if len(strings.TrimSpace(secret)) < 32 {
-		return nil, errors.New("JWT_SECRET must be at least 32 bytes")
+		return nil, response.ErrInvalidJWTSecret
 	}
 	return &JWT{signingKey: []byte(secret)}, nil
 }

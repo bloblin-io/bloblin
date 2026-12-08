@@ -84,11 +84,11 @@ func writeBucketError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &validationError):
 		response.Error(w, http.StatusBadRequest, response.CodeValidationError, "bucket "+validationError.Error())
-	case errors.Is(err, errBucketNotFound):
+	case errors.Is(err, response.ErrBucketNotFound):
 		response.Error(w, http.StatusNotFound, response.CodeNotFound, "Bucket Not Found.")
-	case errors.Is(err, errBucketOwnerNotFound):
+	case errors.Is(err, response.ErrBucketOwnerNotFound):
 		response.Error(w, http.StatusNotFound, response.CodeNotFound, "Bucket owner not found.")
-	case errors.Is(err, errBucketNameUnavailable):
+	case errors.Is(err, response.ErrBucketNameUnavailable):
 		response.Error(w, http.StatusConflict, response.CodeConflict, "Bucket with the same name already exists")
 	default:
 		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))

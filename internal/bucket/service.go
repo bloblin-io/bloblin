@@ -4,12 +4,8 @@ import (
 	"context"
 	"errors"
 
+	"object-storage/internal/response"
 	"object-storage/internal/validation"
-)
-
-var (
-	errBucketNameUnavailable = errors.New("bucket name unavailable")
-	errBucketOwnerNotFound   = errors.New("bucket owner not found")
 )
 
 type BucketService struct {
@@ -24,8 +20,8 @@ func (s *BucketService) create(ctx context.Context, userID uint, input bucketNam
 	_, err := s.repository.FindByName(ctx, input.Name)
 	switch {
 	case err == nil:
-		return nil, errBucketNameUnavailable
-	case !errors.Is(err, errBucketNotFound):
+		return nil, response.ErrBucketNameUnavailable
+	case !errors.Is(err, response.ErrBucketNotFound):
 		return nil, err
 	}
 

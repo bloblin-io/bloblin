@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 
+	"object-storage/internal/response"
+
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var errBucketNotFound = errors.New("bucket not found")
 
 type BucketRepository struct {
 	db *gorm.DB
@@ -18,9 +18,9 @@ func (repository *BucketRepository) Create(ctx context.Context, bucket *Bucket) 
 	err := repository.translateError(repository.db.WithContext(ctx).Create(bucket).Error)
 	switch {
 	case errors.Is(err, gorm.ErrForeignKeyViolated):
-		return errBucketOwnerNotFound
+		return response.ErrBucketOwnerNotFound
 	case errors.Is(err, gorm.ErrDuplicatedKey):
-		return errBucketNameUnavailable
+		return response.ErrBucketNameUnavailable
 	default:
 		return err
 	}
@@ -31,7 +31,7 @@ func (repository *BucketRepository) FindByName(ctx context.Context, name string)
 
 	err := repository.db.WithContext(ctx).Where("name = ?", name).First(&bucket).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, errBucketNotFound
+		return nil, response.ErrBucketNotFound
 	}
 	if err != nil {
 		return nil, err
@@ -44,7 +44,7 @@ func (repository *BucketRepository) FindOwnedByID(ctx context.Context, id uint64
 	var bucket Bucket
 	err := repository.ownedByID(ctx, id, userID).First(&bucket).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil, errBucketNotFound
+		return nil, response.ErrBucketNotFound
 	}
 	if err != nil {
 		return nil, err
@@ -60,12 +60,12 @@ func (repository *BucketRepository) UpdateOwnedByID(ctx context.Context, id uint
 	if result.Error != nil {
 		err := repository.translateError(result.Error)
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
-			return nil, errBucketNameUnavailable
+			return nil, response.ErrBucketNameUnavailable
 		}
 		return nil, err
 	}
 	if result.RowsAffected == 0 {
-		return nil, errBucketNotFound
+		return nil, response.ErrBucketNotFound
 	}
 	return &bucket, nil
 }
@@ -76,7 +76,7 @@ func (repository *BucketRepository) DeleteOwnedByID(ctx context.Context, id uint
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return errBucketNotFound
+		return response.ErrBucketNotFound
 	}
 	return nil
 }
