@@ -12,6 +12,7 @@ type ErrorCode string
 const (
 	CodeInvalidJSON      ErrorCode = "INVALID_JSON"
 	CodeValidationError  ErrorCode = "VALIDATION_ERROR"
+	CodeUnauthorized     ErrorCode = "UNAUTHORIZED"
 	CodeConflict         ErrorCode = "CONFLICT"
 	CodeNotFound         ErrorCode = "NOT_FOUND"
 	CodeMethodNotAllowed ErrorCode = "METHOD_NOT_ALLOWED"

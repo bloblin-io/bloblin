@@ -2,22 +2,37 @@ package db
 
 import (
 	"log"
-	"object-storage/internal/bucket"
 	"os"
+	"strings"
+	"time"
+
+	"object-storage/internal/bucket"
+	"object-storage/internal/user"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 )
 
 func Connect() *gorm.DB {
 	dbFile := os.Getenv("SQLITE_DB_FILE")
-	db, err := gorm.Open(sqlite.Open(dbFile), &gorm.Config{})
+	separator := "?"
+	if strings.Contains(dbFile, "?") {
+		separator = "&"
+	}
+	db, err := gorm.Open(sqlite.Open(dbFile+separator+"_pragma=foreign_keys(1)"), &gorm.Config{
+		Logger: logger.New(log.Default(), logger.Config{
+			SlowThreshold:        200 * time.Millisecond,
+			LogLevel:             logger.Warn,
+			ParameterizedQueries: true,
+		}),
+	})
 	if err != nil {
 		log.Fatalf("Error while connecting to the database: %v", err)
 	}
 	return db
 }
 
-func Init(db *gorm.DB) {
-	db.AutoMigrate(&bucket.Bucket{})
+func Init(db *gorm.DB) error {
+	return db.AutoMigrate(&user.User{}, &bucket.Bucket{})
 }
