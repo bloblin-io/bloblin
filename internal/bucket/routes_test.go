@@ -4,9 +4,12 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"math"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -14,6 +17,7 @@ import (
 	"github.com/bloblin-io/bloblin/internal/auth"
 	"github.com/bloblin-io/bloblin/internal/bucket"
 	"github.com/bloblin-io/bloblin/internal/db"
+	"github.com/bloblin-io/bloblin/internal/response"
 	"github.com/bloblin-io/bloblin/internal/server"
 	"github.com/bloblin-io/bloblin/internal/user"
 
@@ -296,6 +300,115 @@ func TestBucketAccess(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestFindAllBuckets(t *testing.T) {
+	database := openBucketTestDatabase(t)
+	other := user.User{Username: "other"}
+	if err := database.Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	earlier := time.Date(2026, time.December, 9, 8, 0, 0, 0, time.UTC)
+	later := earlier.Add(time.Hour)
+	east := time.FixedZone("UTC+2", 2*60*60)
+	buckets := []bucket.Bucket{
+		{ID: 44, UserID: bucketTestUserID, Name: "photo-archive", CreatedAt: later},
+		{ID: 42, UserID: bucketTestUserID, Name: "photos", CreatedAt: earlier.In(east)},
+		{ID: 43, UserID: other.ID, Name: "photo-private"},
+		{ID: 45, UserID: bucketTestUserID, Name: "videos", CreatedAt: earlier},
+	}
+	if err := database.Create(&buckets).Error; err != nil {
+		t.Fatal(err)
+	}
+	router, tokens := newBucketTestRouter(t, database)
+	authorization := bucketTestAuthorization(t, tokens, bucketTestUserID)
+	get := func(query, token string) *httptest.ResponseRecorder {
+		response := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodGet, "/v1/buckets"+query, nil)
+		if token != "" {
+			request.Header.Set("Authorization", token)
+		}
+		router.ServeHTTP(response, request)
+		return response
+	}
+
+	for _, test := range []struct {
+		name, query string
+		want        []uint
+		meta        response.PaginationMeta
+	}{
+		{"owned buckets in ID order", "", []uint{42, 44, 45},
+			response.PaginationMeta{Page: 1, PageSize: 25, TotalPages: 1, Total: 3}},
+		{"ascending ID sort", "?sort=id:asc", []uint{42, 44, 45},
+			response.PaginationMeta{Page: 1, PageSize: 25, TotalPages: 1, Total: 3}},
+		{"descending ID sort", "?sort=id:desc", []uint{45, 44, 42},
+			response.PaginationMeta{Page: 1, PageSize: 25, TotalPages: 1, Total: 3}},
+		{"sort field without a direction", "?sort=name", []uint{44, 42, 45},
+			response.PaginationMeta{Page: 1, PageSize: 25, TotalPages: 1, Total: 3}},
+		{"ascending name sort before paging search results", "?sort=name:asc&search=photo&page=2&limit=1", []uint{42},
+			response.PaginationMeta{Page: 2, PageSize: 1, TotalPages: 2, Total: 2, HasPreviousPage: true}},
+		{"descending name sort before paging search results", "?sort=name:desc&search=photo&page=2&limit=1", []uint{44},
+			response.PaginationMeta{Page: 2, PageSize: 1, TotalPages: 2, Total: 2, HasPreviousPage: true}},
+		{"ascending creation time with ID as a tie-breaker", "?sort=createdAt:asc", []uint{42, 45, 44},
+			response.PaginationMeta{Page: 1, PageSize: 25, TotalPages: 1, Total: 3}},
+		{"descending creation time with ID as a tie-breaker", "?sort=createdAt:desc", []uint{44, 42, 45},
+			response.PaginationMeta{Page: 1, PageSize: 25, TotalPages: 1, Total: 3}},
+		{"search prefix", "?search=photo", []uint{42, 44},
+			response.PaginationMeta{Page: 1, PageSize: 25, TotalPages: 1, Total: 2}},
+		{"page size with a partial last page", "?limit=2", []uint{42, 44},
+			response.PaginationMeta{Page: 1, PageSize: 2, TotalPages: 2, Total: 3, HasNextPage: true}},
+		{"second page of search results", "?search=photo&page=2&limit=1", []uint{44},
+			response.PaginationMeta{Page: 2, PageSize: 1, TotalPages: 2, Total: 2, HasPreviousPage: true}},
+		{"matches only another owner's bucket", "?search=photo-private", nil,
+			response.PaginationMeta{Page: 1, PageSize: 25}},
+		{"page beyond matches", "?page=5&limit=1", nil,
+			response.PaginationMeta{Page: 5, PageSize: 1, TotalPages: 3, Total: 3}},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			recorder := get(test.query, authorization)
+			if recorder.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200: %s", recorder.Code, recorder.Body)
+			}
+			var body struct {
+				Data []struct {
+					ID   uint
+					User struct {
+						ID       uint
+						Username string
+					}
+				}
+				Meta response.PaginationMeta
+			}
+			if err := json.NewDecoder(recorder.Body).Decode(&body); err != nil {
+				t.Fatal(err)
+			}
+			if body.Meta != test.meta {
+				t.Errorf("meta = %+v, want %+v", body.Meta, test.meta)
+			}
+			if body.Data == nil {
+				t.Fatal("expected data to be an array")
+			}
+			ids := make([]uint, 0, len(body.Data))
+			for _, item := range body.Data {
+				ids = append(ids, item.ID)
+				if item.User.ID != bucketTestUserID || item.User.Username != "owner" {
+					t.Errorf("bucket %d has unexpected owner: %+v", item.ID, item.User)
+				}
+			}
+			if !slices.Equal(ids, test.want) {
+				t.Errorf("bucket IDs = %v, want %v", ids, test.want)
+			}
+		})
+	}
+
+	assertErrorResponse(t, get("", ""), http.StatusUnauthorized, "UNAUTHORIZED")
+	for _, query := range []string{"?sort=userId:desc", "?sort=", "?sort=:desc", "?sort=name:", "?sort=name:up", "?sort=name:asc:desc"} {
+		t.Run(query, func(t *testing.T) {
+			assertErrorResponse(t, get(query, authorization), http.StatusBadRequest, "VALIDATION_ERROR")
+		})
+	}
+	overflowingPage := strconv.Itoa(math.MaxInt/25 + 2)
+	assertErrorResponse(t, get("?page="+overflowingPage+"&limit=25", authorization), http.StatusBadRequest, "VALIDATION_ERROR")
 }
 
 func newBucketTestRouter(t *testing.T, database *gorm.DB) (http.Handler, *auth.JWT) {

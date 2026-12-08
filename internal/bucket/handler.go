@@ -2,7 +2,6 @@ package bucket
 
 import (
 	"errors"
-	"fmt"
 	"net/http"
 
 	"github.com/bloblin-io/bloblin/internal/auth"
@@ -75,15 +74,20 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 	}{ID: id})
 }
 
+/*
+path?page=1&limit=10&search
+*/
 func (h *Handler) findAllBucketsHandler(w http.ResponseWriter, r *http.Request) {
 	query := request.ReadQuery[findAllBucketQueryDTO](w, r, response.MessageInvalidBucketQuery)
-	fmt.Println(query)
 	if query == nil {
 		return
 	}
-	if err := h.service.findAll(r.Context(), *query); err != nil {
+	results, meta, err := h.service.findAll(r.Context(), auth.UserID(r.Context()), query)
+	if err != nil {
 		writeBucketError(w, err)
+		return
 	}
+	response.Paginated(w, results, meta)
 }
 
 func writeBucketError(w http.ResponseWriter, err error) {
@@ -91,6 +95,10 @@ func writeBucketError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &validationError):
 		response.Error(w, http.StatusBadRequest, response.CodeValidationError, validationError.Error())
+	case errors.Is(err, response.ErrBucketPageOutOfRange):
+		response.Error(w, http.StatusBadRequest, response.CodeValidationError, response.MessageBucketPageOutOfRange)
+	case errors.Is(err, response.ErrInvalidBucketSort):
+		response.Error(w, http.StatusBadRequest, response.CodeValidationError, response.MessageInvalidBucketSort)
 	case errors.Is(err, response.ErrBucketNotFound):
 		response.Error(w, http.StatusNotFound, response.CodeNotFound, response.MessageBucketNotFound)
 	case errors.Is(err, response.ErrBucketOwnerNotFound):

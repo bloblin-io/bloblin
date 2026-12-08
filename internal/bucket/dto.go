@@ -24,7 +24,8 @@ func (bucketOwner) TableName() string {
 }
 
 type findAllBucketQueryDTO struct {
-	Page  *int    `json:"page" label:"Page number" validate:"omitnil,gte=1"`
-	Limit *int    `json:"limit" label:"Results per page" validate:"omitnil,gte=1,lte=50"`
-	Name  *string `json:"name" label:"Name filter" validate:"omitnil,min=1"`
+	Page   *int    `json:"page" label:"Page number" validate:"omitnil,gte=1"`
+	Limit  *int    `json:"limit" label:"Results per page" validate:"omitnil,gte=1,lte=50"`
+	Search *string `json:"search" label:"search filter" validate:"omitnil,min=1"`
+	Sort   *string `json:"sort"`
 }
