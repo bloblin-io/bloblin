@@ -77,6 +77,12 @@ func TestRequireValidBearerToken(t *testing.T) {
 			if test.wantID == 0 && (w.Code != http.StatusUnauthorized || w.Header().Get("WWW-Authenticate") != "Bearer") {
 				t.Fatalf("got %d with headers %v, want 401 and a Bearer challenge", w.Code, w.Header())
 			}
+			if test.wantID == 0 {
+				const want = `{"error":{"code":"UNAUTHORIZED","message":"Sign in to continue."}}`
+				if got := w.Body.String(); got != want {
+					t.Errorf("body = %q, want %q", got, want)
+				}
+			}
 			if test.wantID != 0 && w.Code != http.StatusNoContent {
 				t.Fatalf("got %d, want 204", w.Code)
 			}

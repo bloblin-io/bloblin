@@ -63,7 +63,7 @@ func (j *JWT) Require(next http.HandlerFunc) http.HandlerFunc {
 		}
 
 		w.Header().Set("WWW-Authenticate", "Bearer")
-		response.Error(w, http.StatusUnauthorized, response.CodeUnauthorized, "A valid bearer token is required")
+		response.Error(w, http.StatusUnauthorized, response.CodeUnauthorized, response.MessageSignInRequired)
 	}
 }
 

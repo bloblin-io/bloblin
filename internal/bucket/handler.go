@@ -2,6 +2,7 @@ package bucket
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 
 	"github.com/bloblin-io/bloblin/internal/auth"
@@ -10,18 +11,12 @@ import (
 	"github.com/bloblin-io/bloblin/internal/validation"
 )
 
-const (
-	invalidBucketJSON  = "Invalid bucket JSON"
-	invalidBucketID    = "Bucket id should be a valid positive number."
-	invalidBucketQuery = "Invalid bucket query parameters"
-)
-
 type Handler struct {
 	service *BucketService
 }
 
 func (h *Handler) createBucketHandler(w http.ResponseWriter, r *http.Request) {
-	body := request.ReadJSON[bucketNameDTO](w, r, invalidBucketJSON)
+	body := request.ReadJSON[bucketNameDTO](w, r, response.MessageInvalidBucketDetails)
 	if body == nil {
 		return
 	}
@@ -35,7 +30,7 @@ func (h *Handler) createBucketHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) findOneBucketHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := request.ReadID(w, r, "id", invalidBucketID)
+	id, ok := request.ReadID(w, r, "id", response.MessageInvalidBucketID)
 	if !ok {
 		return
 	}
@@ -49,11 +44,11 @@ func (h *Handler) findOneBucketHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) updateBucketHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := request.ReadID(w, r, "id", invalidBucketID)
+	id, ok := request.ReadID(w, r, "id", response.MessageInvalidBucketID)
 	if !ok {
 		return
 	}
-	body := request.ReadJSON[bucketNameDTO](w, r, invalidBucketJSON)
+	body := request.ReadJSON[bucketNameDTO](w, r, response.MessageInvalidBucketDetails)
 	if body == nil {
 		return
 	}
@@ -67,7 +62,7 @@ func (h *Handler) updateBucketHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
-	id, ok := request.ReadID(w, r, "id", invalidBucketID)
+	id, ok := request.ReadID(w, r, "id", response.MessageInvalidBucketID)
 	if !ok {
 		return
 	}
@@ -81,7 +76,8 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 }
 
 func (h *Handler) findAllBucketsHandler(w http.ResponseWriter, r *http.Request) {
-	query := request.ReadQuery[findAllBucketQueryDTO](w, r, invalidBucketQuery)
+	query := request.ReadQuery[findAllBucketQueryDTO](w, r, response.MessageInvalidBucketQuery)
+	fmt.Println(query)
 	if query == nil {
 		return
 	}
@@ -94,14 +90,14 @@ func writeBucketError(w http.ResponseWriter, err error) {
 	var validationError *validation.Error
 	switch {
 	case errors.As(err, &validationError):
-		response.Error(w, http.StatusBadRequest, response.CodeValidationError, "bucket "+validationError.Error())
+		response.Error(w, http.StatusBadRequest, response.CodeValidationError, validationError.Error())
 	case errors.Is(err, response.ErrBucketNotFound):
-		response.Error(w, http.StatusNotFound, response.CodeNotFound, "Bucket Not Found.")
+		response.Error(w, http.StatusNotFound, response.CodeNotFound, response.MessageBucketNotFound)
 	case errors.Is(err, response.ErrBucketOwnerNotFound):
-		response.Error(w, http.StatusNotFound, response.CodeNotFound, "Bucket owner not found.")
+		response.Error(w, http.StatusNotFound, response.CodeNotFound, response.MessageBucketOwnerNotFound)
 	case errors.Is(err, response.ErrBucketNameUnavailable):
-		response.Error(w, http.StatusConflict, response.CodeConflict, "Bucket with the same name already exists")
+		response.Error(w, http.StatusConflict, response.CodeConflict, response.MessageBucketNameUnavailable)
 	default:
-		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))
+		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, response.MessageInternalError)
 	}
 }

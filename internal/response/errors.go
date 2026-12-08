@@ -27,6 +27,23 @@ const (
 	CodeInternalError    ErrorCode = "INTERNAL_ERROR"
 )
 
+const (
+	MessageSignInRequired        = "Sign in to continue."
+	MessageInvalidCredentials    = "The username or password is incorrect."
+	MessageInvalidLoginDetails   = "Check your sign-in details and try again."
+	MessageInvalidSignupDetails  = "Check your account details and try again."
+	MessageUsernameUnavailable   = "That username is already in use."
+	MessageInvalidBucketDetails  = "Check the bucket details and try again."
+	MessageInvalidBucketID       = "Choose a valid bucket and try again."
+	MessageInvalidBucketQuery    = "Check the bucket list options and try again."
+	MessageBucketNotFound        = "Bucket not found."
+	MessageBucketOwnerNotFound   = "Sign in again to continue."
+	MessageBucketNameUnavailable = "That bucket name is already in use."
+	MessageRouteNotFound         = "This address could not be found."
+	MessageMethodNotAllowed      = "This action is unavailable here."
+	MessageInternalError         = "Something went wrong. Try again later."
+)
+
 type errorBody struct {
 	Error errorDetails `json:"error"`
 }
