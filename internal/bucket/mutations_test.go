@@ -8,7 +8,7 @@ import (
 	"strings"
 	"testing"
 
-	"object-storage/internal/bucket"
+	"github.com/bloblin-io/bloblin/internal/bucket"
 
 	"gorm.io/gorm"
 )

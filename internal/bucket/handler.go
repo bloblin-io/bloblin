@@ -4,15 +4,16 @@ import (
 	"errors"
 	"net/http"
 
-	"object-storage/internal/auth"
-	"object-storage/internal/request"
-	"object-storage/internal/response"
-	"object-storage/internal/validation"
+	"github.com/bloblin-io/bloblin/internal/auth"
+	"github.com/bloblin-io/bloblin/internal/request"
+	"github.com/bloblin-io/bloblin/internal/response"
+	"github.com/bloblin-io/bloblin/internal/validation"
 )
 
 const (
-	invalidBucketJSON = "Invalid bucket JSON"
-	invalidBucketID   = "Bucket id should be a valid positive number."
+	invalidBucketJSON  = "Invalid bucket JSON"
+	invalidBucketID    = "Bucket id should be a valid positive number."
+	invalidBucketQuery = "Invalid bucket query parameters"
 )
 
 type Handler struct {
@@ -77,6 +78,16 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 	response.Success(w, http.StatusOK, struct {
 		ID uint64 `json:"id"`
 	}{ID: id})
+}
+
+func (h *Handler) findAllBucketsHandler(w http.ResponseWriter, r *http.Request) {
+	query := request.ReadQuery[findAllBucketQueryDTO](w, r, invalidBucketQuery)
+	if query == nil {
+		return
+	}
+	if err := h.service.findAll(r.Context(), *query); err != nil {
+		writeBucketError(w, err)
+	}
 }
 
 func writeBucketError(w http.ResponseWriter, err error) {

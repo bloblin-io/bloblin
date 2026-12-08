@@ -3,7 +3,7 @@ package bucket
 import (
 	"net/http"
 
-	"object-storage/internal/auth"
+	"github.com/bloblin-io/bloblin/internal/auth"
 
 	"gorm.io/gorm"
 )
@@ -17,6 +17,7 @@ func RegisterRoutes(mux *http.ServeMux, db *gorm.DB, tokens *auth.JWT) {
 	mux.HandleFunc("POST /v1/buckets", create)
 	mux.HandleFunc("POST /v1/buckets/{$}", create)
 	mux.HandleFunc("GET /v1/buckets/{id}", tokens.Require(handler.findOneBucketHandler))
+	mux.HandleFunc("GET /v1/buckets", tokens.Require(handler.findAllBucketsHandler))
 	mux.HandleFunc("PATCH /v1/buckets/{id}", tokens.Require(handler.updateBucketHandler))
 	mux.HandleFunc("DELETE /v1/buckets/{id}", tokens.Require(handler.deleteBucketHandler))
 }

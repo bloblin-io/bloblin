@@ -4,10 +4,10 @@ import (
 	"errors"
 	"net/http"
 
-	"object-storage/internal/auth"
-	"object-storage/internal/request"
-	"object-storage/internal/response"
-	"object-storage/internal/validation"
+	"github.com/bloblin-io/bloblin/internal/auth"
+	"github.com/bloblin-io/bloblin/internal/request"
+	"github.com/bloblin-io/bloblin/internal/response"
+	"github.com/bloblin-io/bloblin/internal/validation"
 )
 
 const maxCredentialsBytes = 8 * 1024

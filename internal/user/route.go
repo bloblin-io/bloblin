@@ -3,7 +3,7 @@ package user
 import (
 	"net/http"
 
-	"object-storage/internal/auth"
+	"github.com/bloblin-io/bloblin/internal/auth"
 
 	"gorm.io/gorm"
 )

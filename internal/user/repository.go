@@ -3,7 +3,7 @@ package user
 import (
 	"context"
 
-	"object-storage/internal/response"
+	"github.com/bloblin-io/bloblin/internal/response"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"object-storage/internal/response"
+	"github.com/bloblin-io/bloblin/internal/response"
 
 	"github.com/golang-jwt/jwt/v5"
 )

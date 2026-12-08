@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"object-storage/internal/bucket"
-	"object-storage/internal/user"
+	"github.com/bloblin-io/bloblin/internal/bucket"
+	"github.com/bloblin-io/bloblin/internal/user"
 
 	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"

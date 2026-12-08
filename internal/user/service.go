@@ -3,8 +3,8 @@ package user
 import (
 	"context"
 
-	"object-storage/internal/response"
-	"object-storage/internal/validation"
+	"github.com/bloblin-io/bloblin/internal/response"
+	"github.com/bloblin-io/bloblin/internal/validation"
 )
 
 type service struct {

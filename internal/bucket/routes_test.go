@@ -6,14 +6,15 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
-	"object-storage/internal/auth"
-	"object-storage/internal/bucket"
-	"object-storage/internal/db"
-	"object-storage/internal/server"
-	"object-storage/internal/user"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/bloblin-io/bloblin/internal/auth"
+	"github.com/bloblin-io/bloblin/internal/bucket"
+	"github.com/bloblin-io/bloblin/internal/db"
+	"github.com/bloblin-io/bloblin/internal/server"
+	"github.com/bloblin-io/bloblin/internal/user"
 
 	"gorm.io/gorm"
 )

@@ -4,8 +4,8 @@ import (
 	"context"
 	"errors"
 
-	"object-storage/internal/response"
-	"object-storage/internal/validation"
+	"github.com/bloblin-io/bloblin/internal/response"
+	"github.com/bloblin-io/bloblin/internal/validation"
 )
 
 type BucketService struct {
@@ -48,4 +48,8 @@ func (s *BucketService) update(ctx context.Context, id uint64, userID uint, inpu
 
 func (s *BucketService) delete(ctx context.Context, id uint64, userID uint) error {
 	return s.repository.DeleteOwnedByID(ctx, id, userID)
+}
+
+func (s *BucketService) findAll(ctx context.Context, query findAllBucketQueryDTO) error {
+	return validation.Struct(query)
 }

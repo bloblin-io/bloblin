@@ -3,7 +3,7 @@ package server
 import (
 	"net/http"
 
-	"object-storage/internal/response"
+	"github.com/bloblin-io/bloblin/internal/response"
 )
 
 func withJSONRouteErrors(mux *http.ServeMux) http.Handler {
