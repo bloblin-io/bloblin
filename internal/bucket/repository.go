@@ -40,10 +40,14 @@ func (repository *BucketRepository) FindByName(ctx context.Context, name string)
 	return &bucket, nil
 }
 
-func (repository *BucketRepository) FindOwnedByID(ctx context.Context, id uint64, userID uint) (*Bucket, error) {
-	var bucket Bucket
-	err := repository.ownedByID(ctx, id, userID).First(&bucket).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+func (repository *BucketRepository) FindOwnedByID(ctx context.Context, id uint64, userID uint) (*bucketDetailsDTO, error) {
+	var bucket bucketDetailsDTO
+	err := repository.ownedByID(ctx, id, userID).Table("buckets").
+		Preload("User", func(query *gorm.DB) *gorm.DB {
+			return query.Select("id", "username")
+		}).
+		First(&bucket).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && bucket.User == nil) {
 		return nil, response.ErrBucketNotFound
 	}
 	if err != nil {
@@ -82,7 +86,7 @@ func (repository *BucketRepository) DeleteOwnedByID(ctx context.Context, id uint
 }
 
 func (repository *BucketRepository) ownedByID(ctx context.Context, id uint64, userID uint) *gorm.DB {
-	return repository.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID)
+	return repository.db.WithContext(ctx).Where("buckets.id = ? AND buckets.user_id = ?", id, userID)
 }
 
 func (repository *BucketRepository) translateError(err error) error {

@@ -35,7 +35,7 @@ func (s *BucketService) create(ctx context.Context, userID uint, input bucketNam
 	return bucket, nil
 }
 
-func (s *BucketService) findOne(ctx context.Context, id uint64, userID uint) (*Bucket, error) {
+func (s *BucketService) findOne(ctx context.Context, id uint64, userID uint) (*bucketDetailsDTO, error) {
 	return s.repository.FindOwnedByID(ctx, id, userID)
 }
 

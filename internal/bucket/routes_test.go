@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bloblin-io/bloblin/internal/auth"
 	"github.com/bloblin-io/bloblin/internal/bucket"
@@ -176,13 +177,26 @@ func TestFindBucketResponses(t *testing.T) {
 			t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
 		}
 		var body struct {
-			Data bucket.Bucket `json:"data"`
+			Data struct {
+				ID   uint   `json:"id"`
+				Name string `json:"name"`
+				User struct {
+					ID       uint   `json:"id"`
+					Username string `json:"username"`
+				} `json:"user"`
+				CreatedAt time.Time `json:"createdAt"`
+			} `json:"data"`
 		}
-		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
+		decoder := json.NewDecoder(response.Body)
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&body); err != nil {
 			t.Fatal(err)
 		}
-		if body.Data.ID != saved.ID || body.Data.UserID != saved.UserID || body.Data.Name != saved.Name {
+		if body.Data.ID != saved.ID || body.Data.Name != saved.Name || !body.Data.CreatedAt.Equal(saved.CreatedAt) {
 			t.Errorf("data = %+v, want bucket %+v", body.Data, saved)
+		}
+		if body.Data.User.ID != saved.UserID || body.Data.User.Username != "owner" {
+			t.Errorf("user = %+v, want ID %d and username owner", body.Data.User, saved.UserID)
 		}
 	})
 
