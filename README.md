@@ -19,6 +19,7 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/bloblin-io/docs">Documentation</a> &middot;
   <a href="https://github.com/bloblin-io">Ecosystem</a> &middot;
   <a href="https://github.com/bloblin-io/bloblin/issues">Issues</a> &middot;
   <a href="https://github.com/bloblin-io/bloblin/releases">Releases</a>
@@ -45,7 +46,9 @@ Bloblin is built around four principles:
 
 ## Documentation
 
-Documentation, installation guides, API references, and integration examples will be maintained in a dedicated documentation repository.
+Visit the [official Bloblin documentation](https://github.com/bloblin-io/docs) for installation guides, configuration, API references, and integration examples.
+
+Documentation is being developed alongside the project.
 
 ## Project Status
 
