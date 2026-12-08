@@ -10,6 +10,8 @@ var (
 	ErrBucketNameUnavailable = errors.New("bucket name unavailable")
 	ErrBucketNotFound        = errors.New("bucket not found")
 	ErrBucketOwnerNotFound   = errors.New("bucket owner not found")
+	ErrBucketPageOutOfRange  = errors.New("bucket page out of range")
+	ErrInvalidBucketSort     = errors.New("invalid bucket sort")
 	ErrInvalidCredentials    = errors.New("invalid credentials")
 	ErrInvalidJWTSecret      = errors.New("JWT_SECRET must be at least 32 bytes")
 	ErrUsernameUnavailable   = errors.New("username unavailable")
@@ -36,9 +38,11 @@ const (
 	MessageInvalidBucketDetails  = "Check the bucket details and try again."
 	MessageInvalidBucketID       = "Choose a valid bucket and try again."
 	MessageInvalidBucketQuery    = "Check the bucket list options and try again."
+	MessageInvalidBucketSort     = "Choose id, name, or createdAt, with an optional :asc or :desc."
 	MessageBucketNotFound        = "Bucket not found."
 	MessageBucketOwnerNotFound   = "Sign in again to continue."
 	MessageBucketNameUnavailable = "That bucket name is already in use."
+	MessageBucketPageOutOfRange  = "Page number is too large."
 	MessageRouteNotFound         = "This address could not be found."
 	MessageMethodNotAllowed      = "This action is unavailable here."
 	MessageInternalError         = "Something went wrong. Try again later."
