@@ -2,12 +2,10 @@ package user
 
 import (
 	"context"
-	"errors"
 
+	"object-storage/internal/response"
 	"object-storage/internal/validation"
 )
-
-var errInvalidCredentials = errors.New("invalid credentials")
 
 type service struct {
 	repository *repository
@@ -33,7 +31,7 @@ func (s *service) login(ctx context.Context, input loginDTO) (*User, error) {
 		return nil, err
 	}
 	if !passwordMatches(input.Password, account.PasswordHash) {
-		return nil, errInvalidCredentials
+		return nil, response.ErrInvalidCredentials
 	}
 	return &account, nil
 }

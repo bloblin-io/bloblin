@@ -2,13 +2,12 @@ package user
 
 import (
 	"context"
-	"errors"
+
+	"object-storage/internal/response"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 )
-
-var errUsernameUnavailable = errors.New("username unavailable")
 
 type repository struct {
 	db *gorm.DB
@@ -23,7 +22,7 @@ func (r *repository) create(ctx context.Context, account *User) error {
 		return result.Error
 	}
 	if result.RowsAffected == 0 {
-		return errUsernameUnavailable
+		return response.ErrUsernameUnavailable
 	}
 	return nil
 }

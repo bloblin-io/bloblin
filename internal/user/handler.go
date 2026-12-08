@@ -60,9 +60,9 @@ func writeAuthError(w http.ResponseWriter, err error) {
 	switch {
 	case errors.As(err, &validationError):
 		response.Error(w, http.StatusBadRequest, response.CodeValidationError, validationError.Error())
-	case errors.Is(err, errUsernameUnavailable):
+	case errors.Is(err, response.ErrUsernameUnavailable):
 		response.Error(w, http.StatusConflict, response.CodeConflict, "Username already exists")
-	case errors.Is(err, errInvalidCredentials):
+	case errors.Is(err, response.ErrInvalidCredentials):
 		response.Error(w, http.StatusUnauthorized, response.CodeUnauthorized, "Invalid username or password")
 	default:
 		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))
