@@ -4,6 +4,7 @@ import (
 	"errors"
 	"net/http"
 
+	"object-storage/internal/auth"
 	"object-storage/internal/request"
 	"object-storage/internal/response"
 	"object-storage/internal/validation"
@@ -19,12 +20,12 @@ type Handler struct {
 }
 
 func (h *Handler) createBucketHandler(w http.ResponseWriter, r *http.Request) {
-	body := request.ReadJSON[CreateBucketDTO](w, r, invalidBucketJSON)
+	body := request.ReadJSON[bucketNameDTO](w, r, invalidBucketJSON)
 	if body == nil {
 		return
 	}
 
-	bucket, err := h.service.create(r.Context(), *body)
+	bucket, err := h.service.create(r.Context(), auth.UserID(r.Context()), *body)
 	if err != nil {
 		writeBucketError(w, err)
 		return
@@ -38,7 +39,7 @@ func (h *Handler) findOneBucketHandler(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	bucket, err := h.service.findOne(r.Context(), id)
+	bucket, err := h.service.findOne(r.Context(), id, auth.UserID(r.Context()))
 	if err != nil {
 		writeBucketError(w, err)
 		return
@@ -51,12 +52,12 @@ func (h *Handler) updateBucketHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	body := request.ReadJSON[UpdateBucketDTO](w, r, invalidBucketJSON)
+	body := request.ReadJSON[bucketNameDTO](w, r, invalidBucketJSON)
 	if body == nil {
 		return
 	}
 
-	bucket, err := h.service.update(r.Context(), id, *body)
+	bucket, err := h.service.update(r.Context(), id, auth.UserID(r.Context()), *body)
 	if err != nil {
 		writeBucketError(w, err)
 		return
@@ -69,7 +70,7 @@ func (h *Handler) deleteBucketHandler(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if err := h.service.delete(r.Context(), id); err != nil {
+	if err := h.service.delete(r.Context(), id, auth.UserID(r.Context())); err != nil {
 		writeBucketError(w, err)
 		return
 	}
@@ -85,6 +86,8 @@ func writeBucketError(w http.ResponseWriter, err error) {
 		response.Error(w, http.StatusBadRequest, response.CodeValidationError, "bucket "+validationError.Error())
 	case errors.Is(err, errBucketNotFound):
 		response.Error(w, http.StatusNotFound, response.CodeNotFound, "Bucket Not Found.")
+	case errors.Is(err, errBucketOwnerNotFound):
+		response.Error(w, http.StatusNotFound, response.CodeNotFound, "Bucket owner not found.")
 	case errors.Is(err, errBucketNameUnavailable):
 		response.Error(w, http.StatusConflict, response.CodeConflict, "Bucket with the same name already exists")
 	default:
