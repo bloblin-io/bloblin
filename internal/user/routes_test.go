@@ -58,16 +58,26 @@ func TestSignupAndLogin(t *testing.T) {
 		t.Fatal("signup must store only an Argon2id password hash")
 	}
 
+	const invalidCredentials = "The username or password is incorrect."
 	for _, test := range []struct {
-		name, path, body, code string
-		status                 int
+		name, path, body, code, message string
+		status                          int
 	}{
-		{"duplicate username", signupPath, credentials, "CONFLICT", http.StatusConflict},
-		{"short password", signupPath, `{"username":"other","password":"short"}`, "VALIDATION_ERROR", http.StatusBadRequest},
-		{"malformed login", loginPath, `{"username":`, "INVALID_JSON", http.StatusBadRequest},
-		{"wrong password", loginPath, `{"username":"alice","password":"incorrect password"}`, "UNAUTHORIZED", http.StatusUnauthorized},
-		{"unknown username", loginPath, `{"username":"other","password":"incorrect password"}`, "UNAUTHORIZED", http.StatusUnauthorized},
-		{"legacy username", loginPath, `{"username":"legacy","password":"incorrect password"}`, "UNAUTHORIZED", http.StatusUnauthorized},
+		{"duplicate username", signupPath, credentials, "CONFLICT", "That username is already in use.", http.StatusConflict},
+		{"mixed-case signup username", signupPath, strings.Replace(credentials, `"alice"`, `"Alice"`, 1),
+			"VALIDATION_ERROR", "Username must be lowercase.", http.StatusBadRequest},
+		{"short password", signupPath, `{"username":"other","password":"short"}`,
+			"VALIDATION_ERROR", "Password must be at least 8 characters in length.", http.StatusBadRequest},
+		{"malformed login", loginPath, `{"username":`,
+			"INVALID_JSON", "Check your sign-in details and try again.", http.StatusBadRequest},
+		{"multiple login inputs", loginPath, credentials + `{}`,
+			"INVALID_JSON", "Check your sign-in details and try again.", http.StatusBadRequest},
+		{"wrong password", loginPath, `{"username":"alice","password":"incorrect password"}`,
+			"UNAUTHORIZED", invalidCredentials, http.StatusUnauthorized},
+		{"unknown username", loginPath, `{"username":"other","password":"incorrect password"}`,
+			"UNAUTHORIZED", invalidCredentials, http.StatusUnauthorized},
+		{"legacy username", loginPath, `{"username":"legacy","password":"incorrect password"}`,
+			"UNAUTHORIZED", invalidCredentials, http.StatusUnauthorized},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			w := post(test.path, test.body)
@@ -83,8 +93,8 @@ func TestSignupAndLogin(t *testing.T) {
 			if w.Code != test.status || result.Error.Code != test.code {
 				t.Fatalf("got %d %s, want %d %s", w.Code, w.Body, test.status, test.code)
 			}
-			if test.status == http.StatusUnauthorized && result.Error.Message != "Invalid username or password" {
-				t.Fatalf("unexpected login error: %s", result.Error.Message)
+			if result.Error.Message != test.message {
+				t.Errorf("message = %q, want %q", result.Error.Message, test.message)
 			}
 		})
 	}
@@ -93,6 +103,17 @@ func TestSignupAndLogin(t *testing.T) {
 	if loginUser.ID != signupUser.ID || loginUser.Username != signupUser.Username {
 		t.Fatalf("login returned a different user: %+v", loginUser)
 	}
+
+	legacyWithPassword := user.User{Username: "LegacyOwner", PasswordHash: stored.PasswordHash}
+	if err := database.Create(&legacyWithPassword).Error; err != nil {
+		t.Fatal(err)
+	}
+	legacyCredentials := strings.Replace(credentials, `"alice"`, `"LegacyOwner"`, 1)
+	legacyLogin, _ := readSession(t, post(loginPath, legacyCredentials), http.StatusOK)
+	if legacyLogin.ID != legacyWithPassword.ID {
+		t.Fatalf("legacy login returned a different user: %+v", legacyLogin)
+	}
+
 	for _, session := range []struct {
 		token  string
 		bucket string

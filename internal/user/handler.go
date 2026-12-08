@@ -19,7 +19,7 @@ type handler struct {
 
 func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxCredentialsBytes)
-	body := request.ReadJSON[signupDTO](w, r, "Invalid signup JSON")
+	body := request.ReadJSON[signupDTO](w, r, response.MessageInvalidSignupDetails)
 	if body == nil {
 		return
 	}
@@ -33,7 +33,7 @@ func (h *handler) signup(w http.ResponseWriter, r *http.Request) {
 
 func (h *handler) login(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxCredentialsBytes)
-	body := request.ReadJSON[loginDTO](w, r, "Invalid login JSON")
+	body := request.ReadJSON[loginDTO](w, r, response.MessageInvalidLoginDetails)
 	if body == nil {
 		return
 	}
@@ -61,10 +61,10 @@ func writeAuthError(w http.ResponseWriter, err error) {
 	case errors.As(err, &validationError):
 		response.Error(w, http.StatusBadRequest, response.CodeValidationError, validationError.Error())
 	case errors.Is(err, response.ErrUsernameUnavailable):
-		response.Error(w, http.StatusConflict, response.CodeConflict, "Username already exists")
+		response.Error(w, http.StatusConflict, response.CodeConflict, response.MessageUsernameUnavailable)
 	case errors.Is(err, response.ErrInvalidCredentials):
-		response.Error(w, http.StatusUnauthorized, response.CodeUnauthorized, "Invalid username or password")
+		response.Error(w, http.StatusUnauthorized, response.CodeUnauthorized, response.MessageInvalidCredentials)
 	default:
-		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, http.StatusText(http.StatusInternalServerError))
+		response.Error(w, http.StatusInternalServerError, response.CodeInternalError, response.MessageInternalError)
 	}
 }
