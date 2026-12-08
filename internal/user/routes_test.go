@@ -8,11 +8,11 @@ import (
 	"strings"
 	"testing"
 
-	"object-storage/internal/auth"
-	"object-storage/internal/bucket"
-	"object-storage/internal/db"
-	"object-storage/internal/server"
-	"object-storage/internal/user"
+	"github.com/bloblin-io/bloblin/internal/auth"
+	"github.com/bloblin-io/bloblin/internal/bucket"
+	"github.com/bloblin-io/bloblin/internal/db"
+	"github.com/bloblin-io/bloblin/internal/server"
+	"github.com/bloblin-io/bloblin/internal/user"
 )
 
 func TestSignupAndLogin(t *testing.T) {

@@ -5,7 +5,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"object-storage/internal/response"
+	"github.com/bloblin-io/bloblin/internal/response"
 )
 
 func TestSuccessWithUnencodableData(t *testing.T) {

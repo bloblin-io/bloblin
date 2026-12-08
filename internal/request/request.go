@@ -5,13 +5,21 @@ import (
 	"encoding/json"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 
-	"object-storage/internal/response"
+	"github.com/bloblin-io/bloblin/internal/response"
+
+	"github.com/gorilla/schema"
 )
 
-// ReadJSON decodes a single non-null JSON value into a DTO.
-// On failure it writes a bad request response and returns nil.
+var queryDecoder = func() *schema.Decoder {
+	decoder := schema.NewDecoder()
+	decoder.SetAliasTag("json")
+	decoder.ZeroEmpty(true)
+	return decoder
+}()
+
 func ReadJSON[T any](w http.ResponseWriter, r *http.Request, invalidMessage string) *T {
 	var body *T
 	decoder := json.NewDecoder(r.Body)
@@ -26,8 +34,18 @@ func ReadJSON[T any](w http.ResponseWriter, r *http.Request, invalidMessage stri
 	return body
 }
 
-// ReadID reads a positive path parameter that fits in a signed 64-bit integer.
-// On failure it writes a bad request response and returns false.
+// ReadQuery decodes URL query parameters into a struct using its json tags.
+// On failure it writes a bad request response and returns nil.
+func ReadQuery[T any](w http.ResponseWriter, r *http.Request, invalidMessage string) *T {
+	values, err := url.ParseQuery(r.URL.RawQuery)
+	var query T
+	if err != nil || queryDecoder.Decode(&query, values) != nil {
+		response.Error(w, http.StatusBadRequest, response.CodeValidationError, invalidMessage)
+		return nil
+	}
+	return &query
+}
+
 func ReadID(w http.ResponseWriter, r *http.Request, param, invalidMessage string) (uint64, bool) {
 	id, err := strconv.ParseUint(r.PathValue(param), 10, 63)
 	if err != nil || id == 0 {

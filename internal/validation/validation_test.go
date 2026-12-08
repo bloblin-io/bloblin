@@ -4,7 +4,7 @@ import (
 	"errors"
 	"testing"
 
-	"object-storage/internal/validation"
+	"github.com/bloblin-io/bloblin/internal/validation"
 )
 
 func TestStructValidatesTaggedFields(t *testing.T) {

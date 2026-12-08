@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"object-storage/internal/response"
+	"github.com/bloblin-io/bloblin/internal/response"
 
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"

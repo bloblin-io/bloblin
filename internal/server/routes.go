@@ -3,9 +3,9 @@ package server
 import (
 	"net/http"
 
-	"object-storage/internal/auth"
-	"object-storage/internal/bucket"
-	"object-storage/internal/user"
+	"github.com/bloblin-io/bloblin/internal/auth"
+	"github.com/bloblin-io/bloblin/internal/bucket"
+	"github.com/bloblin-io/bloblin/internal/user"
 
 	"gorm.io/gorm"
 )

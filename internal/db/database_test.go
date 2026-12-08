@@ -4,8 +4,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"object-storage/internal/bucket"
-	"object-storage/internal/user"
+	"github.com/bloblin-io/bloblin/internal/bucket"
+	"github.com/bloblin-io/bloblin/internal/user"
 )
 
 func TestInitCreatesBucketOwnershipConstraints(t *testing.T) {

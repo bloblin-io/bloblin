@@ -3,7 +3,7 @@ package user
 import (
 	"time"
 
-	"object-storage/internal/bucket"
+	"github.com/bloblin-io/bloblin/internal/bucket"
 )
 
 type User struct {

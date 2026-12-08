@@ -7,9 +7,9 @@ import (
 	"os"
 	"time"
 
-	"object-storage/internal/auth"
-	"object-storage/internal/db"
-	"object-storage/internal/server"
+	"github.com/bloblin-io/bloblin/internal/auth"
+	"github.com/bloblin-io/bloblin/internal/db"
+	"github.com/bloblin-io/bloblin/internal/server"
 
 	"github.com/joho/godotenv"
 )
