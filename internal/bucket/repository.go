@@ -15,7 +15,15 @@ type BucketRepository struct {
 }
 
 func (repository *BucketRepository) Create(ctx context.Context, bucket *Bucket) error {
-	return repository.db.WithContext(ctx).Create(bucket).Error
+	err := repository.translateError(repository.db.WithContext(ctx).Create(bucket).Error)
+	switch {
+	case errors.Is(err, gorm.ErrForeignKeyViolated):
+		return errBucketOwnerNotFound
+	case errors.Is(err, gorm.ErrDuplicatedKey):
+		return errBucketNameUnavailable
+	default:
+		return err
+	}
 }
 
 func (repository *BucketRepository) FindByName(ctx context.Context, name string) (*Bucket, error) {
@@ -32,9 +40,9 @@ func (repository *BucketRepository) FindByName(ctx context.Context, name string)
 	return &bucket, nil
 }
 
-func (repository *BucketRepository) FindPublicByID(ctx context.Context, id uint64) (*Bucket, error) {
+func (repository *BucketRepository) FindOwnedByID(ctx context.Context, id uint64, userID uint) (*Bucket, error) {
 	var bucket Bucket
-	err := repository.publicByID(ctx, id).First(&bucket).Error
+	err := repository.ownedByID(ctx, id, userID).First(&bucket).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, errBucketNotFound
 	}
@@ -45,23 +53,12 @@ func (repository *BucketRepository) FindPublicByID(ctx context.Context, id uint6
 	return &bucket, nil
 }
 
-func (repository *BucketRepository) UpdatePublicByID(ctx context.Context, id uint64, input UpdateBucketDTO) (*Bucket, error) {
-	updates := make(map[string]any, 2)
-	if input.Name != nil {
-		updates["name"] = *input.Name
-	}
-	if input.IsPublic != nil {
-		updates["is_public"] = *input.IsPublic
-	}
-
+func (repository *BucketRepository) UpdateOwnedByID(ctx context.Context, id uint64, userID uint, name string) (*Bucket, error) {
 	var bucket Bucket
-	result := repository.publicByID(ctx, id).Model(&bucket).
-		Clauses(clause.Returning{}).Updates(updates)
+	result := repository.ownedByID(ctx, id, userID).Model(&bucket).
+		Clauses(clause.Returning{}).Update("name", name)
 	if result.Error != nil {
-		err := result.Error
-		if translator, ok := repository.db.Dialector.(gorm.ErrorTranslator); ok {
-			err = translator.Translate(err)
-		}
+		err := repository.translateError(result.Error)
 		if errors.Is(err, gorm.ErrDuplicatedKey) {
 			return nil, errBucketNameUnavailable
 		}
@@ -73,8 +70,8 @@ func (repository *BucketRepository) UpdatePublicByID(ctx context.Context, id uin
 	return &bucket, nil
 }
 
-func (repository *BucketRepository) DeletePublicByID(ctx context.Context, id uint64) error {
-	result := repository.publicByID(ctx, id).Delete(&Bucket{})
+func (repository *BucketRepository) DeleteOwnedByID(ctx context.Context, id uint64, userID uint) error {
+	result := repository.ownedByID(ctx, id, userID).Delete(&Bucket{})
 	if result.Error != nil {
 		return result.Error
 	}
@@ -84,6 +81,13 @@ func (repository *BucketRepository) DeletePublicByID(ctx context.Context, id uin
 	return nil
 }
 
-func (repository *BucketRepository) publicByID(ctx context.Context, id uint64) *gorm.DB {
-	return repository.db.WithContext(ctx).Where("id = ? AND is_public = ?", id, true)
+func (repository *BucketRepository) ownedByID(ctx context.Context, id uint64, userID uint) *gorm.DB {
+	return repository.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID)
+}
+
+func (repository *BucketRepository) translateError(err error) error {
+	if translator, ok := repository.db.Dialector.(gorm.ErrorTranslator); ok {
+		return translator.Translate(err)
+	}
+	return err
 }

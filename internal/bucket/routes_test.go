@@ -6,19 +6,24 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"object-storage/internal/auth"
 	"object-storage/internal/bucket"
+	"object-storage/internal/db"
 	"object-storage/internal/server"
+	"object-storage/internal/user"
 	"path/filepath"
 	"strings"
 	"testing"
 
-	"github.com/glebarez/sqlite"
 	"gorm.io/gorm"
 )
 
+const bucketTestUserID = 1
+
 func TestBucketResponses(t *testing.T) {
 	database := openBucketTestDatabase(t)
-	router := server.NewRouter(database)
+	router, tokens := newBucketTestRouter(t, database)
+	authorization := bucketTestAuthorization(t, tokens, bucketTestUserID)
 	for _, test := range []struct {
 		name string
 		body string
@@ -28,19 +33,19 @@ func TestBucketResponses(t *testing.T) {
 		{"malformed JSON", `{"name":`, "INVALID_JSON"},
 		{"non-object JSON", `[]`, "INVALID_JSON"},
 		{"null body", `null`, "INVALID_JSON"},
-		{"missing name", `{"public":true}`, "VALIDATION_ERROR"},
+		{"missing name", `{}`, "VALIDATION_ERROR"},
 		{"empty name", `{"name":""}`, "VALIDATION_ERROR"},
 		{"blank name", `{"name":" \t\u00a0 "}`, "VALIDATION_ERROR"},
 		{"name too short", `{"name":"abc"}`, "VALIDATION_ERROR"},
 		{"name too long", `{"name":"` + strings.Repeat("\u00e9", 26) + `"}`, "VALIDATION_ERROR"},
 		{"non-string name", `{"name":5}`, "INVALID_JSON"},
-		{"non-boolean public", `{"name":"photos","public":"true"}`, "INVALID_JSON"},
 		{"multiple objects", `{"name":"photos"} {"name":"videos"}`, "INVALID_JSON"},
 		{"trailing garbage", `{"name":"photos"} invalid`, "INVALID_JSON"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodPost, "/v1/buckets", strings.NewReader(test.body))
+			request.Header.Set("Authorization", authorization)
 			router.ServeHTTP(response, request)
 
 			assertErrorResponse(t, response, http.StatusBadRequest, test.code)
@@ -56,9 +61,10 @@ func TestBucketResponses(t *testing.T) {
 		{strings.Repeat("\u00e9", 25), "/v1/buckets"},
 	}
 	for _, test := range validRequests {
-		body := `{"name":"` + test.name + `","public":true}`
+		body := `{"name":"` + test.name + `","userId":2}`
 		response := httptest.NewRecorder()
 		request := httptest.NewRequest(http.MethodPost, test.path, strings.NewReader(body))
+		request.Header.Set("Authorization", authorization)
 		router.ServeHTTP(response, request)
 		if response.Code != http.StatusCreated {
 			t.Fatalf("name %q returned %d, want 201: %s", test.name, response.Code, response.Body.String())
@@ -74,8 +80,8 @@ func TestBucketResponses(t *testing.T) {
 		if err := decoder.Decode(&result); err != nil {
 			t.Fatal(err)
 		}
-		if result.Data.ID == 0 || result.Data.Name != test.name || !result.Data.IsPublic {
-			t.Errorf("expected created public bucket %q, got %+v", test.name, result.Data)
+		if result.Data.ID == 0 || result.Data.UserID != bucketTestUserID || result.Data.Name != test.name {
+			t.Errorf("expected created bucket %q, got %+v", test.name, result.Data)
 		}
 	}
 
@@ -97,6 +103,7 @@ func TestBucketResponses(t *testing.T) {
 		t.Run(test.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			request := httptest.NewRequest(test.method, test.path, strings.NewReader(test.body))
+			request.Header.Set("Authorization", authorization)
 			router.ServeHTTP(response, request)
 
 			assertErrorResponse(t, response, test.status, test.code)
@@ -106,29 +113,33 @@ func TestBucketResponses(t *testing.T) {
 		})
 	}
 
-	var buckets []bucket.Bucket
-	if err := database.Order("id").Find(&buckets).Error; err != nil {
+	var owner user.User
+	if err := database.Preload("Buckets", func(query *gorm.DB) *gorm.DB {
+		return query.Order("id")
+	}).First(&owner, bucketTestUserID).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(buckets) != len(validRequests) {
-		t.Fatalf("expected only the valid bucket names to be saved, got %+v", buckets)
+	if len(owner.Buckets) != len(validRequests) {
+		t.Fatalf("expected all valid buckets to belong to the test user, got %+v", owner.Buckets)
 	}
-	for index, saved := range buckets {
-		if saved.Name != validRequests[index].name || !saved.IsPublic {
-			t.Errorf("expected public bucket %q, got %+v", validRequests[index].name, saved)
+	for index, saved := range owner.Buckets {
+		if saved.UserID != owner.ID || saved.Name != validRequests[index].name {
+			t.Errorf("expected bucket %q, got %+v", validRequests[index].name, saved)
 		}
 	}
 }
 
 func TestCreateBucketLookupErrors(t *testing.T) {
 	database := openBucketTestDatabase(t)
-	router := server.NewRouter(database)
+	router, tokens := newBucketTestRouter(t, database)
+	authorization := bucketTestAuthorization(t, tokens, bucketTestUserID)
 	const body = `{"name":"photos"}`
 
 	t.Run("canceled lookup", func(t *testing.T) {
 		ctx, cancel := context.WithCancel(context.Background())
 		cancel()
 		request := httptest.NewRequestWithContext(ctx, http.MethodPost, "/v1/buckets", strings.NewReader(body))
+		request.Header.Set("Authorization", authorization)
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, request)
 		assertErrorResponse(t, response, http.StatusInternalServerError, "INTERNAL_ERROR")
@@ -139,6 +150,7 @@ func TestCreateBucketLookupErrors(t *testing.T) {
 			t.Fatal(err)
 		}
 		request := httptest.NewRequest(http.MethodPost, "/v1/buckets", strings.NewReader(body))
+		request.Header.Set("Authorization", authorization)
 		response := httptest.NewRecorder()
 		router.ServeHTTP(response, request)
 		assertErrorResponse(t, response, http.StatusInternalServerError, "INTERNAL_ERROR")
@@ -147,18 +159,18 @@ func TestCreateBucketLookupErrors(t *testing.T) {
 
 func TestFindBucketResponses(t *testing.T) {
 	database := openBucketTestDatabase(t)
-	saved := bucket.Bucket{ID: 42, Name: "photos", IsPublic: true}
+	saved := bucket.Bucket{ID: 42, UserID: bucketTestUserID, Name: "photos"}
 	if err := database.Create(&saved).Error; err != nil {
 		t.Fatal(err)
 	}
-	if err := database.Create(&bucket.Bucket{ID: 43, Name: "private photos"}).Error; err != nil {
-		t.Fatal(err)
-	}
-	router := server.NewRouter(database)
+	router, tokens := newBucketTestRouter(t, database)
+	authorization := bucketTestAuthorization(t, tokens, bucketTestUserID)
 
 	t.Run("found bucket", func(t *testing.T) {
 		response := httptest.NewRecorder()
-		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/buckets/42", nil))
+		request := httptest.NewRequest(http.MethodGet, "/v1/buckets/42", nil)
+		request.Header.Set("Authorization", authorization)
+		router.ServeHTTP(response, request)
 		if response.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
 		}
@@ -168,7 +180,7 @@ func TestFindBucketResponses(t *testing.T) {
 		if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 			t.Fatal(err)
 		}
-		if body.Data.ID != saved.ID || body.Data.Name != saved.Name || body.Data.IsPublic != saved.IsPublic {
+		if body.Data.ID != saved.ID || body.Data.UserID != saved.UserID || body.Data.Name != saved.Name {
 			t.Errorf("data = %+v, want bucket %+v", body.Data, saved)
 		}
 	})
@@ -184,11 +196,12 @@ func TestFindBucketResponses(t *testing.T) {
 		{"9223372036854775808", http.StatusBadRequest, "VALIDATION_ERROR"},
 		{"9223372036854775807", http.StatusNotFound, "NOT_FOUND"},
 		{"43", http.StatusNotFound, "NOT_FOUND"},
-		{"44", http.StatusNotFound, "NOT_FOUND"},
 	} {
 		t.Run(test.id, func(t *testing.T) {
 			response := httptest.NewRecorder()
-			router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/buckets/"+test.id, nil))
+			request := httptest.NewRequest(http.MethodGet, "/v1/buckets/"+test.id, nil)
+			request.Header.Set("Authorization", authorization)
+			router.ServeHTTP(response, request)
 			assertErrorResponse(t, response, test.status, test.code)
 		})
 	}
@@ -198,6 +211,7 @@ func TestFindBucketResponses(t *testing.T) {
 		cancel()
 		response := httptest.NewRecorder()
 		request := httptest.NewRequestWithContext(ctx, http.MethodGet, "/v1/buckets/42", nil)
+		request.Header.Set("Authorization", authorization)
 		router.ServeHTTP(response, request)
 		assertErrorResponse(t, response, http.StatusInternalServerError, "INTERNAL_ERROR")
 	})
@@ -207,23 +221,99 @@ func TestFindBucketResponses(t *testing.T) {
 			t.Fatal(err)
 		}
 		response := httptest.NewRecorder()
-		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/buckets/42", nil))
+		request := httptest.NewRequest(http.MethodGet, "/v1/buckets/42", nil)
+		request.Header.Set("Authorization", authorization)
+		router.ServeHTTP(response, request)
 		assertErrorResponse(t, response, http.StatusInternalServerError, "INTERNAL_ERROR")
 	})
 }
 
-func openBucketTestDatabase(t *testing.T) *gorm.DB {
+func TestBucketAccess(t *testing.T) {
+	database := openBucketTestDatabase(t)
+	other := user.User{Username: "other"}
+	if err := database.Create(&other).Error; err != nil {
+		t.Fatal(err)
+	}
+	buckets := []bucket.Bucket{
+		{ID: 42, UserID: bucketTestUserID, Name: "photos"},
+		{ID: 43, UserID: other.ID, Name: "videos"},
+	}
+	if err := database.Create(&buckets).Error; err != nil {
+		t.Fatal(err)
+	}
+	router, tokens := newBucketTestRouter(t, database)
+	ownerToken := bucketTestAuthorization(t, tokens, bucketTestUserID)
+	otherToken := bucketTestAuthorization(t, tokens, other.ID)
+	for _, test := range []struct {
+		name, method, path, body, authorization string
+		status                                  int
+		code                                    string
+	}{
+		{"anonymous creation", http.MethodPost, "/v1/buckets", `{"name":"photos"}`, "", http.StatusUnauthorized, "UNAUTHORIZED"},
+		{"anonymous read", http.MethodGet, "/v1/buckets/42", "", "", http.StatusUnauthorized, "UNAUTHORIZED"},
+		{"anonymous HEAD", http.MethodHead, "/v1/buckets/42", "", "", http.StatusUnauthorized, "UNAUTHORIZED"},
+		{"anonymous update", http.MethodPatch, "/v1/buckets/42", `{"name":"images"}`, "", http.StatusUnauthorized, "UNAUTHORIZED"},
+		{"anonymous deletion", http.MethodDelete, "/v1/buckets/42", "", "", http.StatusUnauthorized, "UNAUTHORIZED"},
+		{"non-owner read", http.MethodGet, "/v1/buckets/42", "", otherToken, http.StatusNotFound, "NOT_FOUND"},
+		{"non-owner update", http.MethodPatch, "/v1/buckets/42", `{"name":"images"}`, otherToken, http.StatusNotFound, "NOT_FOUND"},
+		{"non-owner deletion", http.MethodDelete, "/v1/buckets/42", "", otherToken, http.StatusNotFound, "NOT_FOUND"},
+		{"owner read", http.MethodGet, "/v1/buckets/42", "", ownerToken, http.StatusOK, ""},
+		{"owner HEAD", http.MethodHead, "/v1/buckets/42", "", ownerToken, http.StatusOK, ""},
+		{"second user reads own bucket", http.MethodGet, "/v1/buckets/43", "", otherToken, http.StatusOK, ""},
+		{"owner missing bucket", http.MethodGet, "/v1/buckets/44", "", ownerToken, http.StatusNotFound, "NOT_FOUND"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r := httptest.NewRequest(test.method, test.path, strings.NewReader(test.body))
+			if test.authorization != "" {
+				r.Header.Set("Authorization", test.authorization)
+			}
+			router.ServeHTTP(w, r)
+			if test.code != "" {
+				assertErrorResponse(t, w, test.status, test.code)
+				return
+			}
+			if w.Code != test.status {
+				t.Fatalf("got status %d, want %d: %s", w.Code, test.status, w.Body)
+			}
+			if w.Header().Get("Cache-Control") != "no-store" {
+				t.Fatal("authenticated read must set Cache-Control: no-store")
+			}
+		})
+	}
+}
+
+func newBucketTestRouter(t *testing.T, database *gorm.DB) (http.Handler, *auth.JWT) {
 	t.Helper()
-	database, err := gorm.Open(sqlite.Open(filepath.Join(t.TempDir(), "storage.db")), &gorm.Config{})
+	tokens, err := auth.NewJWT("bucket-tests-only-signing-secret")
 	if err != nil {
 		t.Fatal(err)
 	}
+	return server.NewRouter(database, tokens), tokens
+}
+
+func bucketTestAuthorization(t *testing.T, tokens *auth.JWT, id uint) string {
+	t.Helper()
+	token, err := tokens.Issue(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "Bearer " + token
+}
+
+func openBucketTestDatabase(t *testing.T) *gorm.DB {
+	t.Helper()
+	t.Setenv("SQLITE_DB_FILE", filepath.Join(t.TempDir(), "storage.db"))
+	database := db.Connect()
 	connection, err := database.DB()
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { connection.Close() })
-	if err := database.AutoMigrate(&bucket.Bucket{}); err != nil {
+	if err := db.Init(database); err != nil {
+		t.Fatal(err)
+	}
+	if err := database.Create(&user.User{ID: bucketTestUserID, Username: "owner"}).Error; err != nil {
 		t.Fatal(err)
 	}
 	return database

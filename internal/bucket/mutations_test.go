@@ -9,7 +9,6 @@ import (
 	"testing"
 
 	"object-storage/internal/bucket"
-	"object-storage/internal/server"
 
 	"gorm.io/gorm"
 )
@@ -17,14 +16,14 @@ import (
 func TestUpdateBucket(t *testing.T) {
 	database := openBucketTestDatabase(t)
 	buckets := []bucket.Bucket{
-		{ID: 42, Name: "photos", IsPublic: true},
-		{ID: 43, Name: "videos", IsPublic: true},
-		{ID: 44, Name: "private photos"},
+		{ID: 42, UserID: bucketTestUserID, Name: "photos"},
+		{ID: 43, UserID: bucketTestUserID, Name: "videos"},
 	}
 	if err := database.Create(&buckets).Error; err != nil {
 		t.Fatal(err)
 	}
-	router := server.NewRouter(database)
+	router, tokens := newBucketTestRouter(t, database)
+	authorization := bucketTestAuthorization(t, tokens, bucketTestUserID)
 
 	for _, test := range []struct {
 		name   string
@@ -39,13 +38,13 @@ func TestUpdateBucket(t *testing.T) {
 		{"empty name", "42", `{"name":""}`, http.StatusBadRequest, "VALIDATION_ERROR"},
 		{"blank name", "42", `{"name":"   "}`, http.StatusBadRequest, "VALIDATION_ERROR"},
 		{"short name", "42", `{"name":"abc"}`, http.StatusBadRequest, "VALIDATION_ERROR"},
-		{"duplicate name", "42", `{"name":"videos","public":false}`, http.StatusConflict, "CONFLICT"},
-		{"private bucket", "44", `{"public":true}`, http.StatusNotFound, "NOT_FOUND"},
+		{"duplicate name", "42", `{"name":"videos"}`, http.StatusConflict, "CONFLICT"},
 		{"missing bucket", "45", `{"name":"images"}`, http.StatusNotFound, "NOT_FOUND"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodPatch, "/v1/buckets/"+test.id, strings.NewReader(test.body))
+			request.Header.Set("Authorization", authorization)
 			router.ServeHTTP(response, request)
 			assertErrorResponse(t, response, test.status, test.code)
 		})
@@ -55,15 +54,14 @@ func TestUpdateBucket(t *testing.T) {
 		name     string
 		body     string
 		wantName string
-		public   bool
 	}{
-		{"same name", `{"name":"photos"}`, "photos", true},
-		{"rename", `{"name":"images"}`, "images", true},
-		{"make private", `{"public":false}`, "images", false},
+		{"same name", `{"name":"photos"}`, "photos"},
+		{"rename", `{"name":"images"}`, "images"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
 			request := httptest.NewRequest(http.MethodPatch, "/v1/buckets/42", strings.NewReader(test.body))
+			request.Header.Set("Authorization", authorization)
 			router.ServeHTTP(response, request)
 			if response.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
@@ -74,31 +72,30 @@ func TestUpdateBucket(t *testing.T) {
 			if err := json.Unmarshal(response.Body.Bytes(), &body); err != nil {
 				t.Fatal(err)
 			}
-			if body.Data.ID != 42 || body.Data.Name != test.wantName || body.Data.IsPublic != test.public ||
+			if body.Data.ID != 42 || body.Data.UserID != bucketTestUserID || body.Data.Name != test.wantName ||
 				!body.Data.CreatedAt.Equal(buckets[0].CreatedAt) {
-				t.Errorf("updated bucket = %+v, want ID 42, name %q, public %t and original creation time", body.Data, test.wantName, test.public)
+				t.Errorf("updated bucket = %+v, want ID 42, name %q, and original creation time", body.Data, test.wantName)
 			}
 		})
 	}
-
-	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/v1/buckets/42", nil))
-	assertErrorResponse(t, response, http.StatusNotFound, "NOT_FOUND")
 }
 
 func TestDeleteBucket(t *testing.T) {
 	database := openBucketTestDatabase(t)
 	buckets := []bucket.Bucket{
-		{ID: 42, Name: "photos", IsPublic: true},
-		{ID: 43, Name: "private photos"},
+		{ID: 42, UserID: bucketTestUserID, Name: "photos"},
+		{ID: 43, UserID: bucketTestUserID, Name: "videos"},
 	}
 	if err := database.Create(&buckets).Error; err != nil {
 		t.Fatal(err)
 	}
-	router := server.NewRouter(database)
+	router, tokens := newBucketTestRouter(t, database)
+	authorization := bucketTestAuthorization(t, tokens, bucketTestUserID)
 
 	response := httptest.NewRecorder()
-	router.ServeHTTP(response, httptest.NewRequest(http.MethodDelete, "/v1/buckets/42", nil))
+	request := httptest.NewRequest(http.MethodDelete, "/v1/buckets/42", nil)
+	request.Header.Set("Authorization", authorization)
+	router.ServeHTTP(response, request)
 	if response.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200: %s", response.Code, response.Body.String())
 	}
@@ -124,16 +121,17 @@ func TestDeleteBucket(t *testing.T) {
 		code   string
 	}{
 		{"already deleted", "42", http.StatusNotFound, "NOT_FOUND"},
-		{"private bucket", "43", http.StatusNotFound, "NOT_FOUND"},
 		{"invalid ID", "0", http.StatusBadRequest, "VALIDATION_ERROR"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
 			response := httptest.NewRecorder()
-			router.ServeHTTP(response, httptest.NewRequest(http.MethodDelete, "/v1/buckets/"+test.id, nil))
+			request := httptest.NewRequest(http.MethodDelete, "/v1/buckets/"+test.id, nil)
+			request.Header.Set("Authorization", authorization)
+			router.ServeHTTP(response, request)
 			assertErrorResponse(t, response, test.status, test.code)
 		})
 	}
 	if err := database.First(&bucket.Bucket{}, 43).Error; err != nil {
-		t.Fatalf("expected private bucket to remain stored: %v", err)
+		t.Fatalf("expected the other bucket to remain stored: %v", err)
 	}
 }

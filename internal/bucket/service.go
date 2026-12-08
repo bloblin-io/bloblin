@@ -7,13 +7,16 @@ import (
 	"object-storage/internal/validation"
 )
 
-var errBucketNameUnavailable = errors.New("bucket name unavailable")
+var (
+	errBucketNameUnavailable = errors.New("bucket name unavailable")
+	errBucketOwnerNotFound   = errors.New("bucket owner not found")
+)
 
 type BucketService struct {
 	repository *BucketRepository
 }
 
-func (s *BucketService) create(ctx context.Context, input CreateBucketDTO) (*Bucket, error) {
+func (s *BucketService) create(ctx context.Context, userID uint, input bucketNameDTO) (*Bucket, error) {
 	if err := validation.Struct(input); err != nil {
 		return nil, err
 	}
@@ -27,8 +30,8 @@ func (s *BucketService) create(ctx context.Context, input CreateBucketDTO) (*Buc
 	}
 
 	bucket := &Bucket{
-		Name:     input.Name,
-		IsPublic: input.IsPublic,
+		UserID: userID,
+		Name:   input.Name,
 	}
 	if err := s.repository.Create(ctx, bucket); err != nil {
 		return nil, err
@@ -36,17 +39,17 @@ func (s *BucketService) create(ctx context.Context, input CreateBucketDTO) (*Buc
 	return bucket, nil
 }
 
-func (s *BucketService) findOne(ctx context.Context, id uint64) (*Bucket, error) {
-	return s.repository.FindPublicByID(ctx, id)
+func (s *BucketService) findOne(ctx context.Context, id uint64, userID uint) (*Bucket, error) {
+	return s.repository.FindOwnedByID(ctx, id, userID)
 }
 
-func (s *BucketService) update(ctx context.Context, id uint64, input UpdateBucketDTO) (*Bucket, error) {
+func (s *BucketService) update(ctx context.Context, id uint64, userID uint, input bucketNameDTO) (*Bucket, error) {
 	if err := validation.Struct(input); err != nil {
 		return nil, err
 	}
-	return s.repository.UpdatePublicByID(ctx, id, input)
+	return s.repository.UpdateOwnedByID(ctx, id, userID, input.Name)
 }
 
-func (s *BucketService) delete(ctx context.Context, id uint64) error {
-	return s.repository.DeletePublicByID(ctx, id)
+func (s *BucketService) delete(ctx context.Context, id uint64, userID uint) error {
+	return s.repository.DeleteOwnedByID(ctx, id, userID)
 }
