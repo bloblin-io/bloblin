@@ -1,7 +1,6 @@
 package server
 
 import (
-	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -32,7 +31,8 @@ func TestJSONRouteErrorsWithMultipleMethods(t *testing.T) {
 	if allow := unsupported.Header().Get("Allow"); allow != "GET, HEAD, POST" {
 		t.Errorf("Allow = %q, want GET, HEAD, POST", allow)
 	}
-	if !json.Valid(unsupported.Body.Bytes()) {
-		t.Errorf("DELETE returned invalid JSON: %s", unsupported.Body.String())
+	const want = `{"error":{"code":"METHOD_NOT_ALLOWED","message":"This action is unavailable here."}}`
+	if got := unsupported.Body.String(); got != want {
+		t.Errorf("body = %q, want %q", got, want)
 	}
 }

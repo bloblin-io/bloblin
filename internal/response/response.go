@@ -16,7 +16,7 @@ func Success(w http.ResponseWriter, status int, data any) {
 	body, err := json.Marshal(successBody{Data: data})
 	if err != nil {
 		log.Printf("encode HTTP response: %v", err)
-		Error(w, http.StatusInternalServerError, CodeInternalError, http.StatusText(http.StatusInternalServerError))
+		Error(w, http.StatusInternalServerError, CodeInternalError, MessageInternalError)
 		return
 	}
 	writeJSON(w, status, body)
