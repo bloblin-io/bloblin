@@ -24,18 +24,19 @@ type routeErrorWriter struct {
 
 func (w *routeErrorWriter) WriteHeader(status int) {
 	var code response.ErrorCode
+	var message string
 	switch status {
 	case http.StatusNotFound:
-		code = response.CodeNotFound
+		code, message = response.CodeNotFound, response.MessageRouteNotFound
 	case http.StatusMethodNotAllowed:
-		code = response.CodeMethodNotAllowed
+		code, message = response.CodeMethodNotAllowed, response.MessageMethodNotAllowed
 	default:
 		w.ResponseWriter.WriteHeader(status)
 		return
 	}
 
 	w.replacedBody = true
-	response.Error(w.ResponseWriter, status, code, http.StatusText(status))
+	response.Error(w.ResponseWriter, status, code, message)
 }
 
 func (w *routeErrorWriter) Write(body []byte) (int, error) {

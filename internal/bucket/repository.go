@@ -40,10 +40,14 @@ func (repository *BucketRepository) FindByName(ctx context.Context, name string)
 	return &bucket, nil
 }
 
-func (repository *BucketRepository) FindOwnedByID(ctx context.Context, id uint64, userID uint) (*Bucket, error) {
-	var bucket Bucket
-	err := repository.ownedByID(ctx, id, userID).First(&bucket).Error
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+func (repository *BucketRepository) FindOwnedByID(ctx context.Context, id uint64, userID uint) (*bucketDetailsDTO, error) {
+	var bucket bucketDetailsDTO
+	err := repository.ownedByID(ctx, id, userID).Table("buckets").
+		Preload("User", func(query *gorm.DB) *gorm.DB {
+			return query.Select("id", "username")
+		}).
+		First(&bucket).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) || (err == nil && bucket.User == nil) {
 		return nil, response.ErrBucketNotFound
 	}
 	if err != nil {
@@ -51,6 +55,45 @@ func (repository *BucketRepository) FindOwnedByID(ctx context.Context, id uint64
 	}
 
 	return &bucket, nil
+}
+
+func (repository *BucketRepository) FindAllOwned(ctx context.Context, userID uint, search string, sort bucketSort, limit, offset int) ([]bucketDetailsDTO, int64, error) {
+	buckets := make([]bucketDetailsDTO, 0)
+	var total int64
+	// The count and page rows must come from the same database snapshot.
+	err := repository.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		query := tx.Table("buckets").Where("user_id = ?", userID)
+		if search != "" {
+			query = query.Where("name LIKE ?", search+"%")
+		}
+		if err := query.Session(&gorm.Session{}).Count(&total).Error; err != nil {
+			return err
+		}
+		if int64(offset) >= total {
+			return nil
+		}
+
+		column := clause.Column{Name: "id"}
+		switch sort.field {
+		case bucketSortName:
+			column.Name = "name"
+		case bucketSortCreatedAt:
+			// Compare timestamps across the time zone offsets stored in created_at.
+			column = clause.Column{Name: "JULIANDAY(created_at)", Raw: true}
+		}
+		query = query.Order(clause.OrderByColumn{Column: column, Desc: sort.descending})
+		if column.Name != "id" {
+			query = query.Order("id ASC")
+		}
+		return query.Limit(limit).Offset(offset).
+			Preload("User", func(query *gorm.DB) *gorm.DB {
+				return query.Select("id", "username")
+			}).Find(&buckets).Error
+	})
+	if err != nil {
+		return nil, 0, err
+	}
+	return buckets, total, nil
 }
 
 func (repository *BucketRepository) UpdateOwnedByID(ctx context.Context, id uint64, userID uint, name string) (*Bucket, error) {
@@ -82,7 +125,7 @@ func (repository *BucketRepository) DeleteOwnedByID(ctx context.Context, id uint
 }
 
 func (repository *BucketRepository) ownedByID(ctx context.Context, id uint64, userID uint) *gorm.DB {
-	return repository.db.WithContext(ctx).Where("id = ? AND user_id = ?", id, userID)
+	return repository.db.WithContext(ctx).Where("buckets.id = ? AND buckets.user_id = ?", id, userID)
 }
 
 func (repository *BucketRepository) translateError(err error) error {

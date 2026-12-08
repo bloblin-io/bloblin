@@ -1,13 +1,13 @@
 package user
 
 type signupDTO struct {
-	Username string `json:"username" validate:"notblank,max=64"`
-	Password string `json:"password" validate:"notblank,min=15,max=128"`
+	Username string `json:"username" label:"Username" validate:"notblank,max=20,lowercase"`
+	Password string `json:"password" label:"Password" validate:"notblank,min=8,max=20"`
 }
 
 type loginDTO struct {
-	Username string `json:"username" validate:"notblank,max=64"`
-	Password string `json:"password" validate:"required,max=128"`
+	Username string `json:"username" label:"Username" validate:"notblank,max=64"`
+	Password string `json:"password" label:"Password" validate:"required,max=20"`
 }
 
 type sessionResponse struct {

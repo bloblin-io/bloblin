@@ -15,7 +15,7 @@ func TestSuccessWithUnencodableData(t *testing.T) {
 	if recorder.Code != http.StatusInternalServerError {
 		t.Errorf("status = %d, want 500", recorder.Code)
 	}
-	want := `{"error":{"code":"INTERNAL_ERROR","message":"Internal Server Error"}}`
+	want := `{"error":{"code":"INTERNAL_ERROR","message":"Something went wrong. Try again later."}}`
 	if got := recorder.Body.String(); got != want {
 		t.Errorf("body = %q, want %q", got, want)
 	}

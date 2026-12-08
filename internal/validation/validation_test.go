@@ -14,7 +14,7 @@ func TestStructValidatesTaggedFields(t *testing.T) {
 	type uploadInput struct {
 		ObjectKey    string   `json:"key,omitempty" validate:"notblank"`
 		Size         int      `json:"size" validate:"min=1"`
-		ContactEmail string   `json:"contactEmail" validate:"email"`
+		ContactEmail string   `json:"contactEmail" label:"Contact email" validate:"email"`
 		Metadata     metadata `json:"metadata"`
 	}
 
@@ -23,7 +23,7 @@ func TestStructValidatesTaggedFields(t *testing.T) {
 	if !errors.As(err, &validationError) {
 		t.Fatalf("expected a validation error, got %v", err)
 	}
-	want := "key is required, size must be 1 or greater, contactEmail must be a valid email address, metadata.contentType is a required field"
+	want := "key is required. size must be 1 or greater. Contact email must be a valid email address. metadata.contentType is required."
 	if got := validationError.Error(); got != want {
 		t.Errorf("validation error = %q, want %q", got, want)
 	}
@@ -45,7 +45,7 @@ func TestStructUsesGenericMessageWhenTranslationIsMissing(t *testing.T) {
 	}{SourceURL: "invalid"}
 
 	err := validation.Struct(input)
-	if err == nil || err.Error() != "sourceUrl is invalid" {
+	if err == nil || err.Error() != "sourceUrl is invalid." {
 		t.Errorf("expected a generic field error, got %v", err)
 	}
 }

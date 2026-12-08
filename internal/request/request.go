@@ -28,7 +28,7 @@ func ReadJSON[T any](w http.ResponseWriter, r *http.Request, invalidMessage stri
 		return nil
 	}
 	if err := decoder.Decode(new(json.RawMessage)); err != io.EOF {
-		response.Error(w, http.StatusBadRequest, response.CodeInvalidJSON, "Request body must contain a single JSON object")
+		response.Error(w, http.StatusBadRequest, response.CodeInvalidJSON, invalidMessage)
 		return nil
 	}
 	return body
