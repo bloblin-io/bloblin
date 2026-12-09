@@ -7,15 +7,18 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/bloblin-io/bloblin/internal/auth"
 	"github.com/bloblin-io/bloblin/internal/bucket"
 	"github.com/bloblin-io/bloblin/internal/db"
 	"github.com/bloblin-io/bloblin/internal/server"
 	"github.com/bloblin-io/bloblin/internal/user"
+	"gorm.io/gorm"
 )
 
-func TestSignupAndLogin(t *testing.T) {
+func newAuthTestRouter(t *testing.T) (http.Handler, *gorm.DB) {
+	t.Helper()
 	t.Setenv("SQLITE_DB_FILE", filepath.Join(t.TempDir(), "storage.db"))
 	database := db.Connect()
 	connection, err := database.DB()
@@ -26,15 +29,19 @@ func TestSignupAndLogin(t *testing.T) {
 	if err := db.Init(database); err != nil {
 		t.Fatal(err)
 	}
-	legacy := user.User{Username: "legacy"}
-	if err := database.Create(&legacy).Error; err != nil {
-		t.Fatal(err)
-	}
 	tokens, err := auth.NewJWT("user-tests-only-signing-secret-key")
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := server.NewRouter(database, tokens)
+	return server.NewRouter(database, tokens), database
+}
+
+func TestSignupAndLogin(t *testing.T) {
+	router, database := newAuthTestRouter(t)
+	legacy := user.User{Username: "legacy"}
+	if err := database.Create(&legacy).Error; err != nil {
+		t.Fatal(err)
+	}
 	post := func(path, body string) *httptest.ResponseRecorder {
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, httptest.NewRequest(http.MethodPost, path, strings.NewReader(body)))
@@ -45,7 +52,8 @@ func TestSignupAndLogin(t *testing.T) {
 	const credentials = `{"username":"alice","password":"` + password + `"}`
 	const signupPath = "/v1/auth/signup"
 	const loginPath = "/v1/auth/login"
-	signupUser, signupToken := readSession(t, post(signupPath, credentials), http.StatusCreated)
+	signup := readSession(t, post(signupPath, credentials), http.StatusCreated)
+	signupUser := signup.User
 	if signupUser.ID == 0 || signupUser.Username != "alice" {
 		t.Fatalf("unexpected signup user: %+v", signupUser)
 	}
@@ -99,7 +107,8 @@ func TestSignupAndLogin(t *testing.T) {
 		})
 	}
 
-	loginUser, loginToken := readSession(t, post(loginPath, credentials), http.StatusOK)
+	login := readSession(t, post(loginPath, credentials), http.StatusOK)
+	loginUser := login.User
 	if loginUser.ID != signupUser.ID || loginUser.Username != signupUser.Username {
 		t.Fatalf("login returned a different user: %+v", loginUser)
 	}
@@ -109,17 +118,17 @@ func TestSignupAndLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	legacyCredentials := strings.Replace(credentials, `"alice"`, `"LegacyOwner"`, 1)
-	legacyLogin, _ := readSession(t, post(loginPath, legacyCredentials), http.StatusOK)
-	if legacyLogin.ID != legacyWithPassword.ID {
-		t.Fatalf("legacy login returned a different user: %+v", legacyLogin)
+	legacyLogin := readSession(t, post(loginPath, legacyCredentials), http.StatusOK)
+	if legacyLogin.User.ID != legacyWithPassword.ID {
+		t.Fatalf("legacy login returned a different user: %+v", legacyLogin.User)
 	}
 
 	for _, session := range []struct {
 		token  string
 		bucket string
 	}{
-		{signupToken, "photos"},
-		{loginToken, "videos"},
+		{signup.AccessToken, "photos"},
+		{login.AccessToken, "videos"},
 	} {
 		w := httptest.NewRecorder()
 		r := httptest.NewRequest(http.MethodPost, "/v1/buckets", strings.NewReader(`{"name":"`+session.bucket+`"}`))
@@ -135,24 +144,43 @@ func TestSignupAndLogin(t *testing.T) {
 	}
 }
 
-func readSession(t *testing.T, w *httptest.ResponseRecorder, status int) (user.User, string) {
+type authSession struct {
+	User          user.User
+	AccessToken   string
+	RefreshCookie *http.Cookie `json:"-"`
+}
+
+func readSession(t *testing.T, w *httptest.ResponseRecorder, status int) authSession {
 	t.Helper()
 	if w.Code != status || w.Header().Get("Cache-Control") != "no-store" {
 		t.Fatalf("expected status %d and no-store, got %d %s", status, w.Code, w.Body)
 	}
-	var result struct {
-		Data struct {
-			User        user.User
-			AccessToken string
-		}
-	}
+	var result struct{ Data authSession }
 	decoder := json.NewDecoder(w.Body)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(&result); err != nil {
 		t.Fatal(err)
 	}
 	if result.Data.AccessToken == "" {
-		t.Fatal("missing access token")
+		t.Fatal("session response is missing the access token")
 	}
-	return result.Data.User, result.Data.AccessToken
+	result.Data.RefreshCookie = readRefreshCookie(t, w)
+	if result.Data.RefreshCookie.Value == "" || !result.Data.RefreshCookie.Expires.After(time.Now()) {
+		t.Fatal("session response must set an unexpired refresh cookie")
+	}
+	return result.Data
+}
+
+func readRefreshCookie(t *testing.T, w *httptest.ResponseRecorder) *http.Cookie {
+	t.Helper()
+	cookies := w.Result().Cookies()
+	if len(cookies) != 1 {
+		t.Fatalf("expected one refresh cookie, got %d cookies", len(cookies))
+	}
+	cookie := cookies[0]
+	if cookie.Name != refreshCookieName || cookie.Path != refreshPath || cookie.Domain != "" ||
+		!cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
+		t.Fatal("refresh cookie must be host-only, HttpOnly, Secure, SameSite=Strict, and scoped to refresh")
+	}
+	return cookie
 }
