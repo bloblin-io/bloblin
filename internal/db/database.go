@@ -34,5 +34,5 @@ func Connect() *gorm.DB {
 }
 
 func Init(db *gorm.DB) error {
-	return db.AutoMigrate(&user.User{}, &bucket.Bucket{})
+	return db.AutoMigrate(&user.User{}, &bucket.Bucket{}, &user.RefreshToken{})
 }
