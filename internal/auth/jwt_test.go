@@ -1,6 +1,7 @@
 package auth
 
 import (
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -38,6 +39,8 @@ func TestRequireValidBearerToken(t *testing.T) {
 	expired.ExpiresAt = jwt.NewNumericDate(now.Add(-time.Hour))
 	noExpiration := claims
 	noExpiration.ExpiresAt = nil
+	noIssuedAt := claims
+	noIssuedAt.IssuedAt = nil
 	noSubject := claims
 	noSubject.Subject = ""
 	wrongIssuer := claims
@@ -48,6 +51,7 @@ func TestRequireValidBearerToken(t *testing.T) {
 		wantID  uint
 	}{
 		{"valid", []string{"bearer " + valid}, 42},
+		{"legacy access token", []string{"Bearer " + sign(jwt.SigningMethodHS256, secret, claims)}, 42},
 		{"missing header", nil, 0},
 		{"multiple headers", []string{"Bearer " + valid, "Bearer " + valid}, 0},
 		{"wrong scheme", []string{"Basic " + valid}, 0},
@@ -57,6 +61,7 @@ func TestRequireValidBearerToken(t *testing.T) {
 		{"wrong issuer", []string{"Bearer " + sign(jwt.SigningMethodHS256, secret, wrongIssuer)}, 0},
 		{"expired", []string{"Bearer " + sign(jwt.SigningMethodHS256, secret, expired)}, 0},
 		{"missing expiration", []string{"Bearer " + sign(jwt.SigningMethodHS256, secret, noExpiration)}, 0},
+		{"missing issue time", []string{"Bearer " + sign(jwt.SigningMethodHS256, secret, noIssuedAt)}, 0},
 		{"missing subject", []string{"Bearer " + sign(jwt.SigningMethodHS256, secret, noSubject)}, 0},
 	} {
 		t.Run(test.name, func(t *testing.T) {
@@ -64,6 +69,8 @@ func TestRequireValidBearerToken(t *testing.T) {
 			handler := tokens.Require(func(w http.ResponseWriter, r *http.Request) {
 				userID = UserID(r.Context())
 				w.WriteHeader(http.StatusNoContent)
+			}, func(_ context.Context, id uint) (*Principal, error) {
+				return &Principal{ID: id}, nil
 			})
 			r := httptest.NewRequest(http.MethodPost, "/", nil)
 			for _, value := range test.headers {
@@ -87,5 +94,35 @@ func TestRequireValidBearerToken(t *testing.T) {
 				t.Fatalf("got %d, want 204", w.Code)
 			}
 		})
+	}
+}
+
+func TestAccessTokenLogoutCutoffWithinSameSecond(t *testing.T) {
+	tokens, err := NewJWT("jwt-tests-only-signing-secret-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := time.Now().Add(-time.Second).Truncate(time.Second)
+	cutoff := second.Add(500 * time.Millisecond)
+	for _, test := range []struct {
+		issuedAt time.Time
+		allowed  bool
+	}{
+		{cutoff.Add(-time.Nanosecond), false},
+		{cutoff, false},
+		{cutoff.Add(time.Nanosecond), true},
+	} {
+		claims := accessTokenClaims{RegisteredClaims: jwt.RegisteredClaims{
+			Issuer: tokenIssuer, Subject: "42", IssuedAt: jwt.NewNumericDate(test.issuedAt),
+			ExpiresAt: jwt.NewNumericDate(second.Add(time.Hour)),
+		}, IssuedAtNS: test.issuedAt.UnixNano()}
+		raw, err := jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(tokens.signingKey)
+		if err != nil {
+			t.Fatal(err)
+		}
+		access, ok := tokens.verify(raw)
+		if !ok || access.validAfter(&cutoff) != test.allowed {
+			t.Errorf("token issued at %s with cutoff %s: verified = %t, allowed = %t", test.issuedAt, cutoff, ok, access.validAfter(&cutoff))
+		}
 	}
 }

@@ -12,8 +12,9 @@ import (
 
 func NewRouter(db *gorm.DB, tokens *auth.JWT) http.Handler {
 	mux := http.NewServeMux()
-	user.RegisterRoutes(mux, db, tokens)
-	bucket.RegisterRoutes(mux, db, tokens)
+	requireAccess := user.RequireAccess(db, tokens)
+	user.RegisterRoutes(mux, db, tokens, requireAccess)
+	bucket.RegisterRoutes(mux, db, requireAccess)
 
 	return withJSONRouteErrors(mux)
 }
