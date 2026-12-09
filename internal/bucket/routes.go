@@ -3,21 +3,19 @@ package bucket
 import (
 	"net/http"
 
-	"github.com/bloblin-io/bloblin/internal/auth"
-
 	"gorm.io/gorm"
 )
 
-func RegisterRoutes(mux *http.ServeMux, db *gorm.DB, tokens *auth.JWT) {
+func RegisterRoutes(mux *http.ServeMux, db *gorm.DB, requireAccess func(http.HandlerFunc) http.HandlerFunc) {
 	repository := &BucketRepository{db: db}
 	service := &BucketService{repository: repository}
 	handler := &Handler{service: service}
 
-	create := tokens.Require(handler.createBucketHandler)
+	create := requireAccess(handler.createBucketHandler)
 	mux.HandleFunc("POST /v1/buckets", create)
 	mux.HandleFunc("POST /v1/buckets/{$}", create)
-	mux.HandleFunc("GET /v1/buckets/{id}", tokens.Require(handler.findOneBucketHandler))
-	mux.HandleFunc("GET /v1/buckets", tokens.Require(handler.findAllBucketsHandler))
-	mux.HandleFunc("PATCH /v1/buckets/{id}", tokens.Require(handler.updateBucketHandler))
-	mux.HandleFunc("DELETE /v1/buckets/{id}", tokens.Require(handler.deleteBucketHandler))
+	mux.HandleFunc("GET /v1/buckets/{id}", requireAccess(handler.findOneBucketHandler))
+	mux.HandleFunc("GET /v1/buckets", requireAccess(handler.findAllBucketsHandler))
+	mux.HandleFunc("PATCH /v1/buckets/{id}", requireAccess(handler.updateBucketHandler))
+	mux.HandleFunc("DELETE /v1/buckets/{id}", requireAccess(handler.deleteBucketHandler))
 }

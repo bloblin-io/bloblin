@@ -14,6 +14,9 @@ var (
 	ErrInvalidBucketSort     = errors.New("invalid bucket sort")
 	ErrInvalidCredentials    = errors.New("invalid credentials")
 	ErrInvalidJWTSecret      = errors.New("JWT_SECRET must be at least 32 bytes")
+	ErrInvalidRefreshToken   = errors.New("invalid refresh token")
+	ErrSessionRevoked        = errors.New("session revoked")
+	ErrWrongCurrentPassword  = errors.New("incorrect current password")
 	ErrUsernameUnavailable   = errors.New("username unavailable")
 )
 
@@ -23,6 +26,7 @@ const (
 	CodeInvalidJSON      ErrorCode = "INVALID_JSON"
 	CodeValidationError  ErrorCode = "VALIDATION_ERROR"
 	CodeUnauthorized     ErrorCode = "UNAUTHORIZED"
+	CodeForbidden        ErrorCode = "FORBIDDEN"
 	CodeConflict         ErrorCode = "CONFLICT"
 	CodeNotFound         ErrorCode = "NOT_FOUND"
 	CodeMethodNotAllowed ErrorCode = "METHOD_NOT_ALLOWED"
@@ -34,6 +38,10 @@ const (
 	MessageInvalidCredentials    = "The username or password is incorrect."
 	MessageInvalidLoginDetails   = "Check your sign-in details and try again."
 	MessageInvalidSignupDetails  = "Check your account details and try again."
+	MessageInvalidRefreshToken   = "The refresh token is invalid or expired. Sign in again."
+	MessageCrossOriginAuth       = "Send authentication requests from the same origin."
+	MessageInvalidResetDetails   = "Check your password details and try again."
+	MessageWrongCurrentPassword  = "The current password is incorrect."
 	MessageUsernameUnavailable   = "That username is already in use."
 	MessageInvalidBucketDetails  = "Check the bucket details and try again."
 	MessageInvalidBucketID       = "Choose a valid bucket and try again."
